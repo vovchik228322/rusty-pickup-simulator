@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    tags: ["v*"]
     paths: ['**.gd', '**.tscn', '**.tres', 'project.godot', 'export_presets.cfg', 'assets/**', 'addons/**', '.github/workflows/windows.yml']
 permissions:
   contents: read
@@ -51,3 +52,34 @@ jobs:
         with:
           name: RustyPickup-Source
           path: ${{ runner.temp }}/RustyPickup-Source.zip
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: export
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: RustyPickup-Windows
+          path: windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: RustyPickup-Source
+          path: release
+      - name: Publish to this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION_TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          (cd windows && zip -q ../release/RustyPickup-Windows-x64.zip RustyPickup.exe README.md)
+          cd release
+          unzip -tq RustyPickup-Windows-x64.zip
+          unzip -tq RustyPickup-Source.zip
+          sha256sum RustyPickup-Windows-x64.zip RustyPickup-Source.zip > SHA256SUMS.txt
+          gh release create "$VERSION_TAG" RustyPickup-Windows-x64.zip RustyPickup-Source.zip SHA256SUMS.txt \
+            --verify-tag --title "Rusty Pickup Simulator $VERSION_TAG" \
+            --notes 'Распакуйте ZIP и запустите RustyPickup.exe. Инструкция на русском находится в архиве. Сборка и автоматический тест проверены в облаке Linux. Запуск EXE на Windows не проверялся.'
