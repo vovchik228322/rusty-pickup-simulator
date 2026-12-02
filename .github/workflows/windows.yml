@@ -41,6 +41,8 @@ jobs:
           godot --headless --export-release "Windows Desktop" "$RUNNER_TEMP/windows/RustyPickup.exe"
           test -s "$RUNNER_TEMP/windows/RustyPickup.exe"
           if test -f README.md; then cp README.md "$RUNNER_TEMP/windows/"; fi
+          mkdir -p "$RUNNER_TEMP/windows/Music"
+          cp Music/README.txt "$RUNNER_TEMP/windows/Music/"
           git archive -o "$RUNNER_TEMP/RustyPickup-Source.zip" HEAD
       - uses: actions/upload-artifact@v4
         if: steps.project.outputs.ready == 'true'
@@ -53,9 +55,29 @@ jobs:
           name: RustyPickup-Source
           path: ${{ runner.temp }}/RustyPickup-Source.zip
 
-  release:
+  windows-smoke:
     if: github.ref_type == 'tag'
     needs: export
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: RustyPickup-Windows
+          path: windows
+      - name: Launch the release executable
+        shell: pwsh
+        working-directory: windows
+        run: |
+          $game = Start-Process -FilePath .\RustyPickup.exe -ArgumentList '--headless','--audio-driver','Dummy','--log-file','startup.log','--quit-after','45' -PassThru -Wait
+          if ($game.ExitCode -ne 0) { throw "Game exited with $($game.ExitCode)" }
+          $log = Get-Content startup.log -Raw
+          if ($log -notmatch 'Godot Engine' -or $log -match 'SCRIPT ERROR|ERROR:') { throw $log }
+          if (!(Test-Path Music/README.txt)) { throw "Missing Music folder" }
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [export, windows-smoke]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -75,11 +97,11 @@ jobs:
           VERSION_TAG: ${{ github.ref_name }}
         run: |
           set -eu
-          (cd windows && zip -q ../release/RustyPickup-Windows-x64.zip RustyPickup.exe README.md)
+          (cd windows && zip -qr ../release/RustyPickup-Windows-x64.zip RustyPickup.exe README.md Music)
           cd release
           unzip -tq RustyPickup-Windows-x64.zip
           unzip -tq RustyPickup-Source.zip
           sha256sum RustyPickup-Windows-x64.zip RustyPickup-Source.zip > SHA256SUMS.txt
           gh release create "$VERSION_TAG" RustyPickup-Windows-x64.zip RustyPickup-Source.zip SHA256SUMS.txt \
             --verify-tag --title "Rusty Pickup Simulator $VERSION_TAG" \
-            --notes 'Распакуйте ZIP и запустите RustyPickup.exe. Инструкция на русском находится в архиве. Сборка и автоматический тест проверены в облаке Linux. Запуск EXE на Windows не проверялся.'
+            --notes 'Распакуйте ZIP и запустите RustyPickup.exe. Инструкция на русском находится в архиве. Сборка и автоматический тест проверены в облаке Linux. EXE прошёл проверку запуска на Windows в режиме без окна.'

@@ -11,6 +11,7 @@ var obstacles: Array[Rect2] = []
 var rng := RandomNumberGenerator.new()
 var materials := {}
 var surfaces := preload("res://surfaces.gd").new()
+var sky_material := ProceduralSkyMaterial.new()
 var ambient: Environment
 var sunlight: DirectionalLight3D
 
@@ -81,7 +82,13 @@ func build() -> void:
 	rng.seed = 478
 	var sky := WorldEnvironment.new()
 	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
+	env.background_mode = Environment.BG_SKY
+	env.sky = Sky.new()
+	env.sky.sky_material = sky_material
+	sky_material.sky_curve = 0.17
+	sky_material.sun_angle_max = 4
+	sky_material.sky_top_color = Color("#628baf")
+	sky_material.sky_horizon_color = Color("#d3cbb3")
 	env.background_color = Color("#a5c3c4")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#dbeced")
@@ -98,6 +105,8 @@ func build() -> void:
 	sun.light_energy = 1.05
 	add_child(sun)
 	sunlight = sun
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 56.0
 	box(self, Vector3(0, -0.55, 0), Vector3(3000, 1, 3000), Color("#747d4e"))
 	box(self, Vector3(0, -0.023, -42), Vector3(10, 0.05, 1120), Color("#4c5151"))
 	box(self, Vector3(149, -0.015, ROAD_Z), Vector3(300, 0.05, 7), Color("#a78d60"))
@@ -149,7 +158,10 @@ func build() -> void:
 		var x := 38.0 + (i % 3) * 19
 		var z := -60.0 - (i / 3) * 19
 		building(Vector3(x, 0, z), "", Color("#8d826c").lightened(rng.randf_range(0, 0.22)))
-	box(self, Vector3(366, -0.012, -415), Vector3(160, 0.075, 117), Color("#56868c"))
+	var lake := box(self, Vector3(366, -0.012, -415), Vector3(160, 0.075, 117), Color("#56868c"))
+	var water := ShaderMaterial.new()
+	water.shader = preload("res://assets/lake.gdshader")
+	lake.material_override = water
 	obstacles.append(Rect2(286, -473, 160, 116))
 	for row in 13:
 		box(self, Vector3(70 + row * 3.8, 0.024, -282), Vector3(1.8, 0.09, 53), Color("#8d8052").lightened((row % 3) * 0.065))
@@ -162,6 +174,26 @@ func build() -> void:
 	for i in 5:
 		for z in [-363.4, -366.5]:
 			box(self, Vector3(283 + i * 5.0, 0.36, z), Vector3(0.17, 0.8, 0.17), Color("#564b3e"))
+	var lamp := OmniLight3D.new()
+	lamp.light_color = Color("#ffddb0")
+	lamp.light_energy = 1.55
+	lamp.omni_range = 7
+	lamp.position = GARAGE + Vector3(1,3.2,0)
+	add_child(lamp)
+	var banner := MeshInstance3D.new()
+	var cloth := PlaneMesh.new()
+	cloth.orientation = PlaneMesh.FACE_Z
+	cloth.size = Vector2(5.1, 2.68)
+	cloth.subdivide_width = 88
+	cloth.subdivide_depth = 8
+	banner.mesh = cloth
+	var cloth_mat := ShaderMaterial.new()
+	cloth_mat.shader = preload("res://assets/cloth.gdshader")
+	cloth_mat.set_shader_parameter("textile", preload("res://assets/garage_flag.jpg"))
+	banner.material_override = cloth_mat
+	banner.position = GARAGE + Vector3(1.0, 1.88, 6.73)
+	banner.rotation.y = PI
+	add_child(banner)
 	var trees := Node3D.new()
 	add_child(trees)
 	for i in 620:
@@ -187,6 +219,9 @@ func build() -> void:
 func update_daylight(clock: float) -> void:
 	var daylight := clampf(0.52 + sin(clock * TAU) * 0.68, 0.08, 1)
 	var sky := Color("#343c55").lerp(Color("#a5c3c4"), daylight)
+	if absf(sky_material.sky_horizon_color.r - sky.r)>0.008:
+		sky_material.sky_horizon_color = sky
+		sky_material.sky_top_color = Color("#19223d").lerp(Color("#6588a9"), daylight)
 	ambient.background_color = sky
 	ambient.fog_light_color = sky
 	ambient.ambient_light_energy = lerpf(0.34, 0.73, daylight)

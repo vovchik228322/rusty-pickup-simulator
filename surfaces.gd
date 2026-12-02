@@ -7,9 +7,22 @@ const KINDS := {
 	"#a78d60": "dirt", "#a39476": "dirt", "#797873": "concrete",
 	"#726153": "boards", "#82745e": "boards", "#927657": "wood",
 	"#a18157": "wood", "#353837": "roof", "#474b45": "roof",
+	# steel, machined aluminium and cast engine iron
+	"#aab0a6": "steel", "#565c57": "steel", "#956347": "steel",
 	"#272c2a": "rubber", "#9b9c8b": "steel"
 }
 
+const FINISHES := {
+	"boards": [preload("res://assets/materials/timber.jpg"), preload("res://assets/materials/timber_n.png")],
+
+	"wood": [preload("res://assets/materials/timber.jpg"), preload("res://assets/materials/timber_n.png")],
+
+	"grass": [preload("res://assets/materials/pasture.jpg"), preload("res://assets/materials/pasture_n.png")],
+
+	"asphalt": [preload("res://assets/materials/asphalt.jpg"), preload("res://assets/materials/asphalt_n.png")],
+
+	"concrete": [preload("res://assets/materials/concrete.jpg"), preload("res://assets/materials/concrete_n.png")],
+}
 var textures := {}
 var paints := {}
 
@@ -26,7 +39,14 @@ func decorate(mat: StandardMaterial3D, color: Color) -> void:
 	var kind: String = KINDS.get("#" + color.to_html(false), "")
 	if kind.is_empty():
 		return
-	mat.albedo_texture = tile(kind)
+	if FINISHES.has(kind):
+		mat.albedo_texture = FINISHES[kind][0]
+		mat.normal_enabled = true
+		mat.normal_texture = FINISHES[kind][1]
+		mat.normal_scale = 0.68
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	else:
+		mat.albedo_texture = tile(kind)
 	mat.uv1_triplanar = true
 	mat.uv1_world_triplanar = kind not in ["rubber", "steel", "wood"]
 	var scale := 1.8 if kind in ["asphalt", "rubber", "steel"] else 0.78

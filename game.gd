@@ -45,6 +45,9 @@ var target_name := ""
 var session := false
 var save_timer := 0.0
 var clock := 0.19
+var residents := preload("res://residents.gd").new()
+var life := preload("res://daily_life.gd").new()
+var radio := preload("res://radio.gd").new()
 var beacon: Node3D
 var save_path := SAVE
 
@@ -65,6 +68,11 @@ func _ready() -> void:
 	shop.build(world, truck, camera)
 	add_child(hud)
 	hud.build()
+	add_child(residents)
+	residents.build(world)
+	add_child(life)
+	life.build(world,camera)
+	add_child(radio)
 	beacon = Node3D.new()
 	add_child(beacon)
 	world.cylinder(beacon, Vector3(0, 0.018, 0), 2.45, 2.45, 0.026, Color("#e8a952"), 24)
@@ -151,6 +159,8 @@ func _physics_process(dt: float) -> void:
 	else:
 		walk_step(dt)
 	tick_engine(dt)
+	residents.advance(dt)
+	life.advance(dt,hunter.position,yaw,down(KEY_U) and not driving and not riding)
 	clock = fposmod(clock + dt / 1080.0, 1)
 	world.update_daylight(clock)
 	update_camera()
@@ -362,8 +372,8 @@ func choose_target() -> void:
 			if candidate > score:
 				score = candidate
 				set_target("part", i, "Взять • " + Workshop.PARTS[i][0])
-		if shop.fitted[i].visible and shop.held == -2 and truck.hood.rotation.x > 0.4:
-			var candidate := aim(shop.fitted[i].global_position, 2.8, 0.31)
+		if shop.bolts[i] >= 0 and shop.held == -2 and truck.hood.rotation.x > 0.4:
+			var candidate := aim(shop.bolt_point(i), 3.05, 0.13)
 			if candidate > score:
 				score = candidate
 				set_target("bolt", i, "%s • болты %d/%d" % [Workshop.PARTS[i][0], shop.bolts[i], Workshop.PARTS[i][2]])
@@ -380,10 +390,19 @@ func choose_target() -> void:
 	if shop.held in [-1, -2] and near_wrench > score:
 		score = near_wrench
 		set_target("wrench", -1, "Вернуть ключ" if shop.held == -2 else "Взять гаечный ключ")
+	if shop.held in [2,3] and not shop.paired and shop.bolts[2]<0 and shop.bolts[3]<0:
+		var other := 5-shop.held
+		if aim(shop.bench[other].global_position,2.75,0.25)>-1:
+			set_target("pair",other,"Соединить поршни с шатунами")
 	var hood_point := truck.to_global(Vector3(0, 1.3, -1.67))
 	if shop.held >= 0 or shop.held <= -3:
-		if aim(hood_point, 3.05, 0.91) > -1:
-			var caption := "Установить деталь"
+		var socket := hood_point
+		var tolerance := 0.91
+		if shop.held >= 0:
+			socket = truck.to_global(shop.socket())
+			tolerance = 0.125
+		if aim(socket, 3.05, tolerance) > -1:
+			var caption := "Установить • " + str(Workshop.PARTS[shop.held][0]) if shop.held >= 0 else ""
 			if shop.held <= -3:
 				var id := -shop.held - 3
 				caption = "%s • залить до 25 п. п. (%d%% в системе)" % [Workshop.FLUIDS[id], roundi(fluid_level(id))]
@@ -396,6 +415,11 @@ func choose_target() -> void:
 		set_target("gate", -1, "Задний борт")
 	if target.is_empty() and aim(moped.position + Vector3.UP * 0.70, 2.8, 0.48) > -1:
 		set_target("moped", -1, "Сесть на мопед (F)")
+	if target.is_empty():
+		for i in residents.people.size():
+			if aim(residents.people[i].position+Vector3.UP*1.3,2.8,0.38)>-1:
+				set_target("talk",i,"Поговорить • "+residents.NAMES[i])
+				break
 	if target.is_empty() and hunter.position.distance_to(World.DEPOT) < 3.3:
 		set_target("depot", -1, "Доска заказов")
 	if target.is_empty() and hunter.position.distance_to(World.SHOP) < 3.5:
@@ -423,6 +447,10 @@ func interact() -> void:
 		"bolt":
 			if not ignition and crank_left == 0:
 				hud.toast(shop.tighten(target_id))
+		"pair":
+			shop.pair_kit()
+			hud.toast("Поршневые пальцы установлены • вставьте сборки в четыре цилиндра")
+			save_game()
 		"mount": mount()
 		"wrench":
 			shop.held = -1 if shop.held == -2 else -2
@@ -434,6 +462,7 @@ func interact() -> void:
 			shop.take_fluid(target_id)
 			hud.toast("В руках • %s %d%%" % [Workshop.FLUIDS[target_id], ceili(shop.canisters[target_id])])
 		"moped": seat()
+		"talk": hud.toast(residents.NAMES[target_id]+" • "+residents.LINES[target_id])
 		"hood": truck.hood.rotation.x = 0 if truck.hood.rotation.x > 0.4 else 1.13
 		"door": truck.door.rotation.y = 0 if truck.door.rotation.y != 0 else -1.05
 		"gate": truck.tailgate.rotation.x = 0 if truck.tailgate.rotation.x != 0 else PI / 2
@@ -604,6 +633,8 @@ func menu(which: String) -> void:
 			hud.button("Сохранить и выйти в главное меню", func(): save_game(); menu("main"))
 			hud.button("Сохранить и закрыть игру", func(): save_game(); get_tree().quit())
 		"settings":
+			hud.button("Открыть папку Music", func(): OS.shell_open(radio.folder))
+			hud.button("Обновить список музыки • треков %d" % radio.tracks.size(), func(): radio.rescan(); menu("settings"))
 			hud.button("Коробка передач • " + ("механическая (Z / R)" if manual else "автоматическая"), func(): manual = not manual; menu("settings"))
 			var channel := AudioServer.get_bus_index("Master")
 			hud.button("Звук • " + ("выключен" if AudioServer.is_bus_mute(channel) else "включён"), func(): AudioServer.set_bus_mute(channel, not AudioServer.is_bus_mute(channel)); menu("settings"))
@@ -616,6 +647,8 @@ func menu(which: String) -> void:
 				var name_text := "%s  →  %s     $%d" % [JOBS[i][0], World.STOP_NAMES[i], JOBS[i][1]]
 				hud.button(name_text, func(): if accept(i): hud.hide_menu(); hud.toast("Груз погружен"), job >= 0 or truck.position.distance_to(World.DEPOT) > 13 or not shop.assembled())
 		"shop":
+			hud.button("Бутылка пива • $5", func(): buy_supply(true), money < 5)
+			hud.button("Пачка сигарет • 10 шт. • $12", func(): buy_supply(false), money < 12)
 			hud.paragraph("Баланс $%d. Купленные детали устанавливаются на верстаке в гараже." % money)
 			for i in Workshop.UPGRADES.size():
 				var item: Array = Workshop.UPGRADES[i]
@@ -639,8 +672,12 @@ func menu(which: String) -> void:
 			elif shop.assembled():
 				hud.paragraph("Новых заказов нет. Заедьте на склад перевозок и подойдите к доске.")
 			else:
-				hud.paragraph("Первая сборка\nВозьмите деталь с верстака, направьте взгляд под открытый капот и нажмите E. Возьмите гаечный ключ, наведитесь на установленную деталь и нажимайте E до полной затяжки. Q кладёт предмет на землю, ПКМ ослабляет выбранное крепление. После сборки залейте не менее 25% масла и антифриза, затем бензин. Каждый нажим E переносит до 25 процентных пунктов, канистра остаётся в руках.\nСледующий шаг: %s." % shop.missing())
+				hud.paragraph("Первая сборка\nВозьмите деталь с верстака, направьте взгляд на бирюзовое посадочное кольцо под открытым капотом и нажмите E. Поршни соедините с шатунами на верстаке, затем вставьте четыре сборки по очереди. Возьмите гаечный ключ, наведитесь на отмеченное крепление и нажимайте E до полной затяжки. Q кладёт предмет на землю, ПКМ ослабляет выбранное крепление. После сборки залейте не менее 25% масла и антифриза, затем бензин. Каждый нажим E переносит до 25 процентных пунктов, канистра остаётся в руках.\nСледующий шаг: %s." % shop.missing())
 		"inventory":
+			hud.paragraph("Мочевой пузырь %d%%   •   Удерживайте U пешком" % int(life.bladder))
+			var available := shop.held == -1 and not driving and not riding and life.active.is_empty()
+			hud.button("Выпить пиво • бутылок %d" % life.beers, func(): use_supply("beer"), life.beers == 0 or not available)
+			hud.button("Выкурить сигарету • осталось %d" % life.cigarettes, func(): use_supply("smoke"), life.cigarettes == 0 or not available)
 			for i in 3:
 				hud.paragraph("%s   В пикапе %d%%   /   В канистре %d%%" % [Workshop.FLUIDS[i], roundi(fluid_level(i)), ceili(shop.canisters[i])])
 			var lines := PackedStringArray()
@@ -687,6 +724,23 @@ func draw_map(control: Control) -> void:
 	control.draw_circle(p, 4, Color("#fff3d4"))
 	control.draw_string(font, Vector2(20, 29), "○ Пикап   ○ Мопед   • Игрок", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#f9e3be"))
 	control.draw_string(font, Vector2(830, 29), "СЕВЕР ↓", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#f9e3be"))
+
+func buy_supply(beer: bool) -> void:
+	var price := 5 if beer else 12
+	if money < price:
+		return
+	money -= price
+	if beer:
+		life.beers += 1
+	else:
+		life.cigarettes += 10
+	save_game()
+	menu("shop")
+
+func use_supply(kind: String) -> void:
+	if not driving and not riding and shop.held == -1 and life.consume(kind):
+		hud.hide_menu()
+		save_game()
 
 func service(repair: bool) -> void:
 	if truck.position.distance_to(World.SHOP) >= 13:
@@ -743,6 +797,10 @@ func begin() -> void:
 	update_hud()
 
 func new_game() -> void:
+	life.clear_action()
+	life.cigarettes = 0
+	life.beers = 0
+	life.bladder = 28
 	money = 500
 	fuel = 0
 	wear = 0
@@ -754,6 +812,8 @@ func new_game() -> void:
 	clock = 0.19
 	owned.fill(false)
 	installed.fill(false)
+	shop.paired = false
+	shop.inserted = 0
 	shop.bolts.fill(-1)
 	shop.reservoirs.fill(0.0)
 	shop.canisters.fill(100.0)
@@ -783,9 +843,9 @@ func save_game() -> void:
 	if not session:
 		return
 	var data := {
-		"version": 2, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
+		"version": 3, "beers": life.beers, "cigarettes": life.cigarettes, "bladder": life.bladder, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
 		"job": job, "completed": completed, "owned": owned, "installed": installed,
-		"bolts": shop.bolts, "reservoirs": shop.reservoirs, "canisters": shop.canisters, "held": shop.held,
+		"paired": shop.paired, "inserted": shop.inserted, "bolts": shop.bolts, "reservoirs": shop.reservoirs, "canisters": shop.canisters, "held": shop.held,
 		"items": shop.loose_items().map(func(item): return pack(item.position)),
 		"moped": pack(moped.position), "moped_yaw": moped.rotation.y, "riding": riding, "moped_light": moped.beam.visible,
 		"truck": pack(truck.position), "truck_yaw": truck.rotation.y, "player": pack(hunter.position),
@@ -803,9 +863,13 @@ func save_game() -> void:
 
 func load_game() -> bool:
 	var data = JSON.parse_string(FileAccess.get_file_as_string(save_path))
-	if not data is Dictionary or int(data.get("version", 0)) not in [1, 2]:
+	if not data is Dictionary or int(data.get("version", 0)) not in [1, 2, 3]:
 		hud.paragraph("Сохранение не удалось прочитать.")
 		return false
+	life.clear_action()
+	life.beers = maxi(0,int(data.get("beers",0)))
+	life.cigarettes = maxi(0,int(data.get("cigarettes",0)))
+	life.bladder = clampf(data.get("bladder",28.0),0,100)
 	money = maxi(0, int(data.get("money", 500)))
 	fuel = clampf(data.get("fuel", 0), 0, 24)
 	wear = clampf(data.get("wear", 0), 0, 1)
@@ -821,6 +885,10 @@ func load_game() -> bool:
 		installed[i] = owned[i] and i < saved_installed.size() and bool(saved_installed[i])
 	for i in shop.bolts.size():
 		shop.bolts[i] = clampi(int(saved_bolts[i]), -1, Workshop.PARTS[i][2]) if i < saved_bolts.size() else -1
+		if int(data.get("version")) < 3 and i in [2,7] and shop.bolts[i] == 2:
+			shop.bolts[i] = Workshop.PARTS[i][2]
+	shop.paired = data.get("paired",false) and shop.bolts[2]<0 and shop.bolts[3]<0
+	shop.inserted = clampi(int(data.get("inserted",0)),0,3) if shop.paired else 0
 	var saved_reservoirs: Array = data.get("reservoirs", [])
 	var saved_canisters: Array = data.get("canisters", [])
 	for i in 3:

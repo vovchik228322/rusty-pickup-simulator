@@ -1,3 +1,6 @@
 .godot/
 build/
 *.tmp
+Music/*
+!Music/README.txt
+!Music/.gdignore

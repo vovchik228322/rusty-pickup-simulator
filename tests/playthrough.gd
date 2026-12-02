@@ -63,7 +63,7 @@ func run() -> void:
 	use(game, game.shop.bench[1].global_position)
 	check(game.shop.held == 1, "Could not pick up a part from the bench")
 	game.hunter.position = garage + Vector3(-2.2, 0, 1.5)
-	use(game, hood)
+	use(game, game.shop.fitted[1].global_position)
 	check(game.shop.bolts[1] == -1, "Installed without required dependency")
 	game.key(KEY_Q)
 	var dropped: Vector3 = game.shop.bench[1].position
@@ -75,19 +75,29 @@ func run() -> void:
 	check(game.shop.held == 1, "Could not pick up a part from the ground")
 	game.shop.return_items()
 	for i in Workshop.PARTS.size():
+		if i == 3:
+			continue
 		var part: Vector3 = game.shop.bench[i].global_position
 		game.hunter.position = Vector3(garage.x + 2.5, 0, part.z)
 		use(game, part)
 		check(game.shop.held == i, "Part aim did not select index %d" % i)
+		if i == 2:
+			var pistons := game.shop.bench[3].global_position
+			game.hunter.position = Vector3(garage.x+2.5,0,pistons.z)
+			use(game,pistons)
+			check(game.shop.paired,"Piston pins did not join the bench set")
 		game.hunter.position = garage + Vector3(-2.2, 0, 1.55)
-		use(game, hood)
+		for cylinder in (4 if i==2 else 1):
+			use(game,game.truck.to_global(game.shop.socket()))
+			if i==2 and cylinder<3:
+				check(game.shop.inserted==cylinder+1,"Piston failed to seat in its bore")
 		check(game.shop.bolts[i] == 0, "Mount failed for %d" % i)
 		game.hunter.position = garage + Vector3(2.5, 0, 3.32)
 		use(game, game.shop.wrench.global_position)
 		check(game.shop.held == -2, "Could not get wrench")
 		game.hunter.position = garage + Vector3(-2.2, 0, 1.55)
 		for bolt in Workshop.PARTS[i][2]:
-			use(game, game.shop.fitted[i].global_position)
+			use(game, game.shop.bolt_point(i))
 		check(game.shop.bolts[i] == Workshop.PARTS[i][2], "Bolt did not fasten for %d" % i)
 		game.hunter.position = garage + Vector3(2.5, 0, 3.32)
 		use(game, game.shop.wrench.global_position)
@@ -176,6 +186,50 @@ func run() -> void:
 	legacy.store_string(JSON.stringify({"version": 1, "fuel": 18, "liquid": [true, false, true]}))
 	legacy.close()
 	check(game.load_game() and game.shop.reservoirs == [100.0, 0.0] and game.shop.canisters == [100.0, 100.0, 100.0] and game.fuel == 18, "Legacy save migration failed")
+	game.driving = false
+	game.riding = false
+	game.shop.held = -1
+	game.hunter.position = World.SHOP
+	game.interact()
+	check(game.hud.mode == "shop", "Store interaction failed")
+	var cash := game.money
+	game.buy_supply(true)
+	game.buy_supply(false)
+	check(game.money == cash-17 and game.life.beers == 1 and game.life.cigarettes == 10,"Supply purchase failed")
+	game.menu("inventory")
+	game.use_supply("beer")
+	check(game.life.beers == 0 and game.life.bottle.visible and game.life.bladder > 50,"Drinking failed")
+	game.life.advance(3,World.SHOP,0,false)
+	game.use_supply("smoke")
+	check(game.life.cigarette.visible and game.life.cigarettes == 9,"Smoking failed")
+	game.life.advance(8,World.SHOP,0,false)
+	var bladder := game.life.bladder
+	game.life.advance(1,World.SHOP,0,true)
+	check(game.life.stream.visible and game.life.bladder < bladder,"Urination failed")
+	game.save_game()
+	game.life.cigarettes = 0
+	check(game.load_game() and game.life.cigarettes == 9,"Supplies were lost on load")
+	for i in 3:
+		var resident := game.residents.people[i].position
+		game.hunter.position = resident+Vector3(0,0,1.35)
+		use(game,resident+Vector3.UP*1.3)
+		check(game.hud.message.text.contains(game.residents.NAMES[i]),"Resident conversation did not trigger")
+	var music_path := ProjectSettings.globalize_path("user://test-music")
+	DirAccess.make_dir_recursive_absolute(music_path)
+	var clip := AudioStreamWAV.new()
+	clip.format = AudioStreamWAV.FORMAT_16_BITS
+	var pcm := PackedByteArray()
+	pcm.resize(4096)
+	clip.data = pcm
+	clip.save_to_wav(music_path.path_join("sample.wav"))
+	game.radio.folder = music_path
+	game.radio.rescan()
+	check(game.radio.tracks.size() == 1 and game.radio.playing,"External WAV did not start")
+	game.radio.stop()
+	DirAccess.remove_absolute(music_path.path_join("sample.wav"))
+	DirAccess.remove_absolute(music_path)
 	DirAccess.remove_absolute(game.save_path)
+	game.queue_free()
+	await process_frame
 	print("PLAYTHROUGH: ", "PASS" if failures == 0 else "%d failures" % failures)
 	quit(0 if failures == 0 else 1)

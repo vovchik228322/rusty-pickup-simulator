@@ -16,9 +16,15 @@ void fragment() {
 	vec2 sample_position = axis.x > 0.5 ? surface_position.zy :
 		(axis.y > 0.5 ? surface_position.xz : surface_position.xy);
 	vec3 grain = texture(patina, sample_position * 3.1 + vec2(0.39, 0.68)).rgb;
-	float rust = smoothstep(0.55, 0.73, grain.r + (grain.g - 0.5) * 0.12);
+	float stain = texture(patina, sample_position * 0.83 + vec2(0.27,0.18)).r;
+	vec2 uv_edge = min(UV,vec2(1.0)-UV);
+	float seam = exp(-min(uv_edge.x,uv_edge.y)*32.0);
+	float damage = grain.r * 0.42 + stain * 0.60 + seam * 0.125 + (grain.g - 0.5) * 0.05;
+	float rust = smoothstep(0.65, 0.77, damage);
+	float primer = smoothstep(0.62,0.69,damage) * (1.0-rust);
 	float bare = smoothstep(0.81, 0.93, grain.b) * (1.0 - rust);
 	ALBEDO = mix(paint.rgb * (0.73 + grain.g * 0.47), corrosion.rgb * (0.5 + grain.g * 0.80), rust);
+	ALBEDO = mix(ALBEDO, vec3(0.29,0.24,0.18), primer*0.52);
 	ALBEDO = mix(ALBEDO, vec3(0.35, 0.32, 0.27), bare * 0.45);
 	ROUGHNESS = mix(0.54 + 0.16 * grain.g, 0.95, rust);
 	METALLIC = mix(0.26, 0.02, rust);

@@ -27,7 +27,10 @@ func build(map) -> void:
 	rotation.y = PI / 2
 	var body := Node3D.new()
 	add_child(body)
-	panel(body, Vector3(0, 0.66, 0), Vector3(1.84, 0.45, 4.72))
+	panel(body, Vector3(0, 0.66, 0.75), Vector3(1.84, 0.45, 3.22))
+	for x_rail in [-0.59, 0.59]:
+		world.box(body,Vector3(x_rail,0.57,-1.62),Vector3(0.14,0.18,1.52),DARK)
+	world.box(body,Vector3(0,0.62,-1.52),Vector3(1.32,0.16,0.18),DARK)
 	panel(body, Vector3(0, 0.89, 0.88), Vector3(1.87, 0.45, 2.15))
 	panel(body, Vector3(0, 1.99, -0.05), Vector3(1.92, 0.12, 1.55))
 	panel(body, Vector3(0, 1.25, 0.68), Vector3(1.84, 1.39, 0.12))
@@ -41,6 +44,9 @@ func build(map) -> void:
 	panel(door, Vector3(0, 0.04, 0.68), Vector3(0.12, 0.53, 1.4))
 	world.box(door, Vector3(-0.067, 0.18, 1.02), Vector3(0.04, 0.06, 0.19), STEEL)
 	panel(body, Vector3(0.88, 0.94, -0.01), Vector3(0.12, 0.53, 1.4))
+	world.box(body,Vector3(0,1.0,-0.86),Vector3(1.62,0.42,0.06),DARK)
+	for side in [-1,1]:
+		world.box(body,Vector3(side*0.70,0.84,-1.62),Vector3(0.22,0.14,1.08),DARK)
 	hood = pivot(Vector3(0, 1.25, -0.83))
 	panel(hood, Vector3(0, 0, -0.75), Vector3(1.85, 0.12, 1.5))
 	hood.rotation.x = 1.13
@@ -95,7 +101,7 @@ func build(map) -> void:
 	cargo.hide()
 	motor.position = Vector3(0, 0.7, -1.02)
 	add_child(motor)
-	motor.build(8)
+	motor.build(4)
 	paint(PAINT)
 
 func panel(parent: Node3D, at: Vector3, size: Vector3) -> void:

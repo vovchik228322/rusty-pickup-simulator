@@ -3,12 +3,12 @@ extends Node3D
 const PARTS := [
 	["Блок цилиндров", [], 4, "#52646b"],
 	["Коленвал", [0], 3, "#a6a296"],
-	["Шатуны", [1], 2, "#98795f"],
+	["Шатуны", [1], 4, "#98795f"],
 	["Поршни", [2], 2, "#c2b8a4"],
 	["Распредвал", [1], 2, "#a69583"],
 	["Поддон", [3, 4], 3, "#555d58"],
 	["Головка блока", [3, 4], 4, "#82918d"],
-	["Свечи", [6], 2, "#ded4a9"],
+	["Свечи", [6], 4, "#ded4a9"],
 	["Впускной коллектор", [6], 2, "#8c8672"],
 	["Выпускной коллектор", [6], 2, "#a36a4e"],
 	["Стартер", [0], 2, "#575e62"],
@@ -29,6 +29,9 @@ const UPGRADES := [
 	["Окраска «Хвойная»", 320, "Меняет цвет кузова"]
 ]
 
+const EngineParts := preload("res://engine_parts.gd")
+var models := EngineParts.new()
+var locator: MeshInstance3D
 var world
 var truck
 var bench: Array[Node3D] = []
@@ -46,21 +49,43 @@ var bolts: Array[int] = []
 var reservoirs: Array[float] = [0.0, 0.0]
 var canisters: Array[float] = [100.0, 100.0, 100.0]
 var held := -1
+var paired := false
+var inserted := 0
+var kit_pistons: Array[Node3D] = []
+const CYLINDERS := [-0.228, -0.076, 0.076, 0.228]
 
 func build(map, vehicle, camera: Camera3D) -> void:
 	world = map
+	models.world = map
 	truck = vehicle
 	for i in PARTS.size():
 		bolts.append(-1)
 		var p: Vector3 = world.GARAGE + Vector3(4.53 + (i % 3 - 1) * 0.39, 1.07, -2.95 + (i / 3) * 1.25)
 		var a := component(self, p, i)
 		bench.append(a)
+		if i == 12:
+			a.rotation.y = PI/2
 		var caption: Label3D = world.placard(a, Vector3(0, 0.23 + (i % 3) * 0.11, 0), str(i + 1), 0.003)
 		caption.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		var mount := Vector3((i % 3 - 1) * 0.40, 1.13 + (i % 2) * 0.095, -1.02 - (i / 3) * 0.246)
+		var mount: Vector3 = EngineParts.ORIGIN + EngineParts.MOUNTS[i]
 		slots.append(mount)
 		fitted.append(component(vehicle, mount, i))
 		carried.append(component(camera, Vector3(0.43, -0.32, -0.71), i))
+		carried.back().scale = Vector3.ONE*0.67
+	for parent in [bench[2],carried[2]]:
+		kit_pistons.append(component(parent,EngineParts.MOUNTS[3]-EngineParts.MOUNTS[2],3))
+	locator = MeshInstance3D.new()
+	var halo := TorusMesh.new()
+	halo.inner_radius = 0.062
+	halo.outer_radius = 0.074
+	locator.mesh = halo
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.albedo_color = Color("#82e9ce")
+	glow.no_depth_test = true
+	glow.render_priority = 2
+	locator.material_override = glow
+	vehicle.add_child(locator)
 	for i in 3:
 		var item := canister(self, world.GARAGE + Vector3(4.6, 1.18, 3.95 + i * 0.50), i)
 		fluids.append(item)
@@ -140,29 +165,60 @@ func component(parent: Node3D, at: Vector3, id: int) -> Node3D:
 	var node := Node3D.new()
 	node.position = at
 	parent.add_child(node)
-	var tint := Color(PARTS[id][3])
-	if id in [1, 4, 10, 11]:
-		var shaft: MeshInstance3D = world.cylinder(node, Vector3.ZERO, 0.073, 0.073, 0.31, tint, 9)
-		shaft.rotation.z = PI / 2
-		for i in 3:
-			var disc: MeshInstance3D = world.cylinder(node, Vector3((i - 1) * 0.08, 0, 0), 0.10, 0.10, 0.028, tint.lightened(0.19), 9)
-			disc.rotation.z = PI / 2
-	elif id in [2, 3, 7, 8, 9]:
-		for i in 3:
-			world.cylinder(node, Vector3((i - 1) * 0.094, 0, 0), 0.044, 0.044, 0.14, tint, 8)
-		if id in [2, 8, 9]:
-			world.box(node, Vector3(0, 0.055, 0.045), Vector3(0.27, 0.05, 0.09), tint)
-	else:
-		world.box(node, Vector3.ZERO, Vector3(0.29, 0.15, 0.18), tint)
-		for i in 5:
-			world.box(node, Vector3((i - 2) * 0.052, 0.081, 0), Vector3(0.015, 0.028, 0.155), tint.lightened(0.26))
+	models.build(node,id)
 	return node
 
+func socket() -> Vector3:
+	if held == 2 and paired:
+		return slots[2] + Vector3(0,0.07,CYLINDERS[inserted])
+	return slots[held]
+
+func pair_kit() -> void:
+	if held not in [2,3] or bolts[2]>=0 or bolts[3]>=0:
+		return
+	paired = true
+	held = 2
+	refresh()
+
+func bolt_point(id: int) -> Vector3:
+	var step := clampi(bolts[id],0,PARTS[id][2]-1)
+	var offset := Vector3(0,0.037,0)
+	if id in [0,5,6]:
+		var pattern := [Vector2(-1,-1),Vector2(1,1),Vector2(1,-1),Vector2(-1,1)]
+		offset += Vector3(pattern[step].x*0.112,0,pattern[step].y*0.22)
+	elif id in [1,2,3,4,7,8,9]:
+		offset.z = CYLINDERS[step]
+	return truck.to_global(slots[id]+offset)
+
 func refresh() -> void:
+	locator.visible = held >= 0 and truck.hood.rotation.x > 0.4
+	if held >= 0:
+		locator.position = socket()
 	for i in PARTS.size():
 		bench[i].visible = bolts[i] < 0 and held != i
 		fitted[i].visible = bolts[i] >= 0
 		carried[i].visible = held == i
+	for parent in kit_pistons:
+		parent.visible = paired
+	if paired:
+		bench[3].hide()
+		for id in [2,3]:
+			fitted[id].visible = inserted > 0
+		for i in 4:
+			for id in [2,3]:
+				fitted[id].get_child(i).visible = i < inserted
+			for assembly in [bench[2],carried[2],kit_pistons[0],kit_pistons[1]]:
+				assembly.get_child(i).visible = i >= inserted
+	else:
+		for i in 4:
+			for assembly in [fitted[2],fitted[3],bench[2],carried[2]]:
+				assembly.get_child(i).show()
+	if held == -2 and truck.hood.rotation.x > 0.4:
+		for id in PARTS.size():
+			if bolts[id] >= 0 and bolts[id] < PARTS[id][2]:
+				locator.position = truck.to_local(bolt_point(id))
+				locator.show()
+				break
 	for i in 3:
 		fluids[i].visible = held != -3 - i
 		hand_fluids[i].visible = held == -3 - i
@@ -204,6 +260,16 @@ func install() -> String:
 	for dependency in PARTS[held][1]:
 		if bolts[dependency] != PARTS[dependency][2]:
 			return "Сначала установите и затяните: " + PARTS[dependency][0]
+	if held == 2 and bolts[3] < 0:
+		if not paired:
+			return "Соедините шатуны и поршни на верстаке"
+		inserted += 1
+		if inserted < 4:
+			refresh()
+			return "Поршень на месте • следующий цилиндр %d" % (inserted+1)
+		bolts[3] = 0
+		paired = false
+		inserted = 0
 	var name_text: String = PARTS[held][0]
 	bolts[held] = 0
 	held = -1
@@ -214,6 +280,9 @@ func tighten(i: int) -> String:
 	if held != -2 or bolts[i] < 0:
 		return "Нужен гаечный ключ"
 	bolts[i] = mini(bolts[i] + 1, PARTS[i][2])
+	if i == 2 and bolts[2] == PARTS[2][2] and bolts[3] == 0:
+		bolts[3] = PARTS[3][2]
+	refresh()
 	return "%s   %d/%d" % [PARTS[i][0], bolts[i], PARTS[i][2]]
 
 func remove(i: int) -> String:
