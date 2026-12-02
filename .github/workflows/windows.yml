@@ -1,0 +1,52 @@
+name: Windows game
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['**.gd', '**.tscn', '**.tres', 'project.godot', 'export_presets.cfg', 'assets/**', 'addons/**', '.github/workflows/windows.yml']
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for game project
+        id: project
+        run: |
+          if test -f project.godot; then echo "ready=true" >> "$GITHUB_OUTPUT"; else echo "Ожидание исходного проекта Godot" >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Install Godot and matching export templates
+        if: steps.project.outputs.ready == 'true'
+        env:
+          VERSION: 4.4.1
+        run: |
+          set -eu
+          base="https://github.com/godotengine/godot/releases/download/$VERSION-stable/Godot_v$VERSION-stable"
+          curl -fL --retry 3 "$base"_linux.x86_64.zip -o "$RUNNER_TEMP/editor.zip"
+          unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP/editor"
+          install -m755 "$RUNNER_TEMP/editor/Godot_v$VERSION-stable_linux.x86_64" /usr/local/bin/godot
+          curl -fL --retry 3 "$base"_export_templates.tpz -o "$RUNNER_TEMP/templates.zip"
+          unzip -q "$RUNNER_TEMP/templates.zip" 'templates/*' -d "$RUNNER_TEMP"
+          mkdir -p ~/.local/share/godot/export_templates
+          mv "$RUNNER_TEMP/templates" ~/.local/share/godot/export_templates/"$VERSION.stable"
+      - name: Import, load and export
+        if: steps.project.outputs.ready == 'true'
+        run: |
+          set -eu
+          godot --headless --editor --import
+          godot --headless --quit-after 120
+          mkdir -p "$RUNNER_TEMP/windows"
+          godot --headless --export-release "Windows Desktop" "$RUNNER_TEMP/windows/RustyPickup.exe"
+          test -s "$RUNNER_TEMP/windows/RustyPickup.exe"
+          if test -f README.md; then cp README.md "$RUNNER_TEMP/windows/"; fi
+          git archive -o "$RUNNER_TEMP/RustyPickup-Source.zip" HEAD
+      - uses: actions/upload-artifact@v4
+        if: steps.project.outputs.ready == 'true'
+        with:
+          name: RustyPickup-Windows
+          path: ${{ runner.temp }}/windows/
+      - uses: actions/upload-artifact@v4
+        if: steps.project.outputs.ready == 'true'
+        with:
+          name: RustyPickup-Source
+          path: ${{ runner.temp }}/RustyPickup-Source.zip
