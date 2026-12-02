@@ -1,6 +1,7 @@
 extends Node3D
 
 const World := preload("res://world.gd")
+const Moped := preload("res://moped.gd")
 const Pickup := preload("res://pickup.gd")
 const Workshop := preload("res://workshop.gd")
 const Hud := preload("res://hud.gd")
@@ -14,6 +15,7 @@ const JOBS := [
 
 var world := World.new()
 var truck := Pickup.new()
+var moped := Moped.new()
 var shop := Workshop.new()
 var hud := Hud.new()
 var camera := Camera3D.new()
@@ -24,6 +26,8 @@ var lift := 0.0
 var jump_speed := 0.0
 var driving := false
 var ignition := false
+var riding := false
+var crank_left := 0.0
 var manual := false
 var gear := 1
 var rpm := 750.0
@@ -49,6 +53,8 @@ func _ready() -> void:
 	world.build()
 	add_child(truck)
 	truck.build(world)
+	add_child(moped)
+	moped.build(world)
 	add_child(hunter)
 	hunter.position = START
 	add_child(camera)
@@ -75,7 +81,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and hud.mode.is_empty():
 		yaw -= event.relative.x * 0.0024
 		pitch = clampf(pitch - event.relative.y * 0.0024, -1.32, 1.10)
-		if driving:
+		if driving or riding:
 			yaw = clampf(yaw, -1.72, 1.72)
 	if event is InputEventMouseButton and event.pressed and hud.mode.is_empty():
 		if event.button_index == MOUSE_BUTTON_LEFT:
@@ -104,6 +110,9 @@ func key(code: Key) -> void:
 		KEY_F: seat()
 		KEY_I: start_engine()
 		KEY_L:
+			if riding:
+				moped.beam.visible = not moped.beam.visible
+				return
 			var enabled: bool = not truck.headlights[0].visible
 			for lamp in truck.headlights:
 				lamp.visible = enabled
@@ -111,20 +120,21 @@ func key(code: Key) -> void:
 		KEY_H:
 			if driving:
 				horn()
-		KEY_Q:
+		KEY_Q: drop_item()
+		KEY_Z:
 			if manual and driving:
 				gear = maxi(1, gear - 1)
 		KEY_R:
 			if manual and driving:
 				gear = mini(4, gear + 1)
 		KEY_SPACE:
-			if not driving and is_zero_approx(lift):
+			if not driving and not riding and is_zero_approx(lift):
 				jump_speed = 4.5
 		KEY_J: menu("journal")
 		KEY_M: menu("map")
 		KEY_TAB: menu("inventory")
 		KEY_BACKSPACE:
-			if not driving and hunter.position.distance_to(truck.position) > 160:
+			if not driving and not riding and hunter.position.distance_to(truck.position) > 160:
 				hunter.position = truck.position + Vector3(2.4, 0, 0)
 			else:
 				hud.toast("Используйте эвакуацию в меню паузы")
@@ -132,7 +142,9 @@ func key(code: Key) -> void:
 func _physics_process(dt: float) -> void:
 	if not session or not hud.mode.is_empty():
 		return
-	if driving:
+	if riding:
+		moped.ride(dt, float(down(KEY_W)) - float(down(KEY_S)), float(down(KEY_D)) - float(down(KEY_A)), down(KEY_SPACE), truck)
+	elif driving:
 		var throttle := float(down(KEY_W)) - float(down(KEY_S))
 		var turn := float(down(KEY_D)) - float(down(KEY_A))
 		drive_step(dt, throttle, turn, down(KEY_SPACE))
@@ -170,7 +182,8 @@ func can_walk(at: Vector3) -> bool:
 	if world.blocked(at, 0.24):
 		return false
 	var local := truck.to_local(at)
-	return absf(local.x) > 1.05 or absf(local.z) > 2.48
+	var bike := moped.to_local(at)
+	return (absf(local.x) > 1.05 or absf(local.z) > 2.48) and (absf(bike.x) > 0.46 or absf(bike.z) > 1.09)
 
 func drive_step(dt: float, throttle: float, turn: float, handbrake: bool) -> void:
 	if not manual:
@@ -182,7 +195,7 @@ func drive_step(dt: float, throttle: float, turn: float, handbrake: bool) -> voi
 	if installed[1] and absf(truck.position.x) > 5.0:
 		torque *= 1.32
 	var brakes := 12.0 * (1.55 if installed[2] else 1.0)
-	var collision := truck.drive(dt, throttle if ignition else 0.0, turn, handbrake, torque, grip, limit, brakes)
+	var collision := truck.drive(dt, throttle if ignition else 0.0, turn, handbrake, torque, grip, limit, brakes, moped)
 	if collision:
 		wear = minf(1, wear + 0.045)
 		hud.toast("Удар • состояние %d%%" % int((1 - wear) * 100))
@@ -191,9 +204,19 @@ func drive_step(dt: float, throttle: float, turn: float, handbrake: bool) -> voi
 	truck.sound(ignition, rpm, throttle)
 
 func tick_engine(dt: float) -> void:
+	if crank_left > 0:
+		crank_left = maxf(0, crank_left - dt)
+		if crank_left == 0:
+			ignition = true
+			rpm = 980
+			hud.toast("Мотор завёлся")
+			save_game()
 	if ignition:
 		fuel = maxf(0, fuel - dt * (0.008 + absf(truck.speed) * 0.00155) * (1.3 if installed[4] else 1.0))
-		var target_heat := 74.0 + absf(truck.speed) * (1.35 if not installed[3] else 0.58) + wear * 30
+		var low_coolant := maxf(0, 0.5 - shop.reservoirs[1] / 100.0)
+		var target_heat := 74.0 + absf(truck.speed) * (1.35 if not installed[3] else 0.58) + wear * 30 + low_coolant * 19
+		if shop.reservoirs[0] < 50.0 and rpm > 3200:
+			wear = minf(1, wear + dt * 0.0007)
 		heat = move_toward(heat, target_heat, dt * 0.9)
 		if heat > 107:
 			wear = minf(1, wear + dt * 0.003)
@@ -207,7 +230,10 @@ func tick_engine(dt: float) -> void:
 	truck.dash.text = "%03d км/ч   %04d об/мин\n%d л   %d °C   %s" % [int(absf(truck.speed) * 3.6), int(rpm) if ignition else 0, int(fuel), int(heat), str(gear) if ignition else "—"]
 
 func update_camera() -> void:
-	if driving:
+	if riding:
+		camera.position = moped.to_global(Vector3(0, 1.52, 0.22))
+		camera.rotation = Vector3(pitch, moped.rotation.y + yaw, moped.frame.rotation.z * 0.55)
+	elif driving:
 		camera.position = truck.to_global(Vector3(-0.43, 1.58, 0.21))
 		camera.rotation = Vector3(pitch, truck.rotation.y + yaw, 0)
 	else:
@@ -215,6 +241,9 @@ func update_camera() -> void:
 		camera.rotation = Vector3(pitch, yaw, 0)
 
 func seat() -> void:
+	if riding:
+		dismount_moped()
+		return
 	if driving:
 		if absf(truck.speed) > 0.9:
 			hud.toast("Остановите пикап, чтобы выйти")
@@ -228,36 +257,68 @@ func seat() -> void:
 				pitch = 0
 				return
 		hud.toast("Выход заблокирован")
-	elif hunter.position.distance_to(truck.position) <= 3.35:
-		if shop.held != -1:
-			hud.toast("Освободите руки • ПКМ")
-			return
-		driving = true
-		shop.held = -1
-		truck.door.rotation.y = 0
-		yaw = 0
-		pitch = -0.065
-		hud.toast("I зажигание • WASD вождение • Space ручник")
+	elif shop.held != -1:
+		hud.toast("Освободите руки • Q")
 	else:
-		hud.toast("Подойдите к кабине пикапа")
+		var truck_distance := hunter.position.distance_to(truck.position)
+		var moped_distance := hunter.position.distance_to(moped.position)
+		if moped_distance <= 2.1 and moped_distance < truck_distance:
+			riding = true
+			yaw = 0
+			pitch = -0.10
+			hud.toast("Мопед готов • WASD, Space тормоз, F слезть")
+			save_game()
+		elif truck_distance <= 3.35:
+			enter_truck()
+		else:
+			hud.toast("Подойдите к пикапу или мопеду")
+
+func enter_truck() -> void:
+	driving = true
+	truck.door.rotation.y = 0
+	yaw = 0
+	pitch = -0.065
+	hud.toast("I зажигание • WASD вождение • Space ручник")
+
+func dismount_moped() -> void:
+	if moped.speed > 0.9:
+		hud.toast("Остановите мопед, чтобы слезть")
+		return
+	for candidate in [Vector3(-0.88, 0, 0), Vector3(0.88, 0, 0), Vector3(0, 0, 1.38)]:
+		var exit_point := moped.to_global(candidate)
+		if can_walk(exit_point):
+			hunter.position = exit_point
+			riding = false
+			moped.stop()
+			yaw = moped.rotation.y
+			pitch = 0
+			save_game()
+			return
+	hud.toast("Выход заблокирован")
 
 func start_engine() -> void:
-	if not driving:
+	if riding:
+		hud.toast("Мопед уже готов к поездке")
+	elif not driving:
 		hud.toast("F • сядьте в кабину")
-	elif ignition:
+	elif ignition or crank_left > 0:
 		ignition = false
+		crank_left = 0
+		truck.motor.silence()
 		hud.toast("Зажигание выключено")
-	elif not shop.assembled():
-		hud.toast("Стартер щёлкнул • проверьте: " + shop.missing())
-	elif fuel < 0.1:
-		hud.toast("В баке нет топлива")
-	elif wear >= 0.97:
-		hud.toast("Двигатель требует ремонта")
+	elif not shop.assembled() or fuel < 0.1 or wear >= 0.97:
+		truck.motor.crank(false)
+		var reason := "нужен ремонт"
+		if not shop.assembled():
+			reason = "проверьте " + shop.missing().to_lower()
+		elif fuel < 0.1:
+			reason = "в баке нет топлива"
+		hud.toast("Стартер щёлкнул • " + reason)
 	else:
-		ignition = true
+		crank_left = truck.motor.CRANK_TIME
+		truck.motor.crank(true)
 		truck.hood.rotation.x = 0
-		hud.toast("Мотор завёлся. За первым заказом — на склад перевозок")
-		save_game()
+		hud.toast("Стартер крутит двигатель…")
 
 func horn() -> void:
 	var sample := AudioStreamWAV.new()
@@ -292,7 +353,7 @@ func choose_target() -> void:
 	target = ""
 	target_id = -1
 	target_name = ""
-	if driving:
+	if driving or riding:
 		return
 	var score := -1.0
 	for i in Workshop.PARTS.size():
@@ -307,25 +368,34 @@ func choose_target() -> void:
 				score = candidate
 				set_target("bolt", i, "%s • болты %d/%d" % [Workshop.PARTS[i][0], shop.bolts[i], Workshop.PARTS[i][2]])
 	for i in 3:
-		if not shop.liquid[i] and shop.held == -1:
+		if shop.held == -1:
 			var candidate := aim(shop.fluids[i].global_position, 2.7, 0.28)
 			if candidate > score:
 				score = candidate
-				set_target("fluid", i, "Взять • " + Workshop.FLUIDS[i])
-	var near_wrench := aim(shop.wrench.global_position, 2.7, 0.28)
+				set_target("fluid", i, "Взять • %s %d%%" % [Workshop.FLUIDS[i], ceili(shop.canisters[i])])
+	var wrench_point: Vector3 = shop.wrench.global_position
+	if shop.held == -2:
+		wrench_point = shop.item_homes[shop.wrench]
+	var near_wrench := aim(wrench_point, 2.7, 0.28)
 	if shop.held in [-1, -2] and near_wrench > score:
 		score = near_wrench
 		set_target("wrench", -1, "Вернуть ключ" if shop.held == -2 else "Взять гаечный ключ")
 	var hood_point := truck.to_global(Vector3(0, 1.3, -1.67))
 	if shop.held >= 0 or shop.held <= -3:
 		if aim(hood_point, 3.05, 0.91) > -1:
-			set_target("mount", -1, "Установить деталь" if shop.held >= 0 else "Залить жидкость")
-	elif target.is_empty() and not ignition and aim(hood_point, 2.9, 0.60) > -1:
+			var caption := "Установить деталь"
+			if shop.held <= -3:
+				var id := -shop.held - 3
+				caption = "%s • залить до 25 п. п. (%d%% в системе)" % [Workshop.FLUIDS[id], roundi(fluid_level(id))]
+			set_target("mount", -1, caption)
+	elif target.is_empty() and not ignition and crank_left == 0 and aim(hood_point, 2.9, 0.60) > -1:
 		set_target("hood", -1, "Капот")
 	if target.is_empty() and aim(truck.to_global(Vector3(-0.95, 1.10, -0.16)), 2.5, 0.37) > -1:
 		set_target("door", -1, "Дверь водителя")
 	if target.is_empty() and aim(truck.to_global(Vector3(0, 1.02, 2.34)), 2.7, 0.57) > -1:
 		set_target("gate", -1, "Задний борт")
+	if target.is_empty() and aim(moped.position + Vector3.UP * 0.70, 2.8, 0.48) > -1:
+		set_target("moped", -1, "Сесть на мопед (F)")
 	if target.is_empty() and hunter.position.distance_to(World.DEPOT) < 3.3:
 		set_target("depot", -1, "Доска заказов")
 	if target.is_empty() and hunter.position.distance_to(World.SHOP) < 3.5:
@@ -341,6 +411,8 @@ func set_target(kind: String, id: int, caption: String) -> void:
 	target_name = caption
 
 func interact() -> void:
+	if riding:
+		return
 	if driving:
 		if job >= 0 and truck.position.distance_to(World.STOPS[job]) < 8:
 			deliver()
@@ -349,15 +421,19 @@ func interact() -> void:
 	match target:
 		"part": hud.toast(shop.take(target_id))
 		"bolt":
-			if not ignition:
+			if not ignition and crank_left == 0:
 				hud.toast(shop.tighten(target_id))
 		"mount": mount()
 		"wrench":
 			shop.held = -1 if shop.held == -2 else -2
+			if shop.held == -1:
+				shop.wrench.position = shop.item_homes[shop.wrench]
+			shop.refresh()
 			hud.toast("В руках • гаечный ключ" if shop.held == -2 else "Ключ на верстаке")
 		"fluid":
-			shop.held = -3 - target_id
-			hud.toast("В руках • " + Workshop.FLUIDS[target_id])
+			shop.take_fluid(target_id)
+			hud.toast("В руках • %s %d%%" % [Workshop.FLUIDS[target_id], ceili(shop.canisters[target_id])])
+		"moped": seat()
 		"hood": truck.hood.rotation.x = 0 if truck.hood.rotation.x > 0.4 else 1.13
 		"door": truck.door.rotation.y = 0 if truck.door.rotation.y != 0 else -1.05
 		"gate": truck.tailgate.rotation.x = 0 if truck.tailgate.rotation.x != 0 else PI / 2
@@ -367,7 +443,7 @@ func interact() -> void:
 		"delivery": deliver()
 
 func mount() -> void:
-	if ignition or truck.hood.rotation.x < 0.4:
+	if ignition or crank_left > 0 or truck.hood.rotation.x < 0.4:
 		hud.toast("Заглушите мотор и откройте капот")
 		return
 	if shop.held >= 0:
@@ -377,24 +453,42 @@ func mount() -> void:
 		if id != 2 and shop.fastened() != Workshop.PARTS.size():
 			hud.toast("Затяните все детали перед заправкой")
 			return
-		shop.liquid[id] = true
-		shop.fluids[id].hide()
-		shop.held = -1
+		var before := fluid_level(id)
+		var amount := shop.transfer(id, before)
+		if amount <= 0:
+			hud.toast("Система заполнена" if before >= 100 else "Канистра пуста")
+			return
 		if id == 2:
-			fuel = 18
-		hud.toast("Заправлено • " + Workshop.FLUIDS[id])
+			fuel = minf(24, fuel + amount * 0.24)
+		else:
+			shop.reservoirs[id] += amount
+		hud.toast("%s • в системе %d%%, в канистре %d%%" % [Workshop.FLUIDS[id], roundi(fluid_level(id)), ceili(shop.canisters[id])])
 	save_game()
 
+func fluid_level(id: int) -> float:
+	return fuel / 24.0 * 100.0 if id == 2 else shop.reservoirs[id]
+
+func drop_item() -> void:
+	if driving or riding or shop.held == -1:
+		return
+	var forward := -camera.global_transform.basis.z.slide(Vector3.UP).normalized()
+	var at := hunter.position
+	for offset in [0.85, 1.32, 0.38, 0.0]:
+		var spot: Vector3 = hunter.position + forward * float(offset)
+		if can_walk(spot) and shop.drop_spot_free(spot):
+			at = spot
+			break
+	if shop.drop(at):
+		hud.toast("Предмет оставлен на земле")
+		save_game()
+
 func secondary() -> void:
-	if driving:
+	if driving or riding:
 		return
 	choose_target()
-	if target == "bolt" and not ignition:
+	if target == "bolt" and not ignition and crank_left == 0:
 		hud.toast(shop.remove(target_id))
-	elif shop.held != -1:
-		shop.held = -1
-		shop.refresh()
-		hud.toast("Предмет возвращён на верстак")
+		save_game()
 
 func accept(index: int) -> bool:
 	if job != -1 or truck.position.distance_to(World.DEPOT) > 13 or not shop.assembled():
@@ -430,7 +524,7 @@ func purchase(id: int) -> bool:
 	return true
 
 func fit(id: int) -> bool:
-	if not owned[id] or installed[id] or truck.position.distance_to(World.GARAGE) > 8 or ignition:
+	if not owned[id] or installed[id] or truck.position.distance_to(World.GARAGE) > 8 or ignition or crank_left > 0:
 		return false
 	installed[id] = true
 	if id == 5:
@@ -439,7 +533,7 @@ func fit(id: int) -> bool:
 	return true
 
 func update_hud() -> void:
-	var position_on_map := truck.position if driving else hunter.position
+	var position_on_map := truck.position if driving else (moped.position if riding else hunter.position)
 	var area := "ОКРУГ СОСНОВЫЙ КРАЙ"
 	for landmark in [[World.GARAGE, "РАЙОННЫЙ ГАРАЖ"], [World.DEPOT, "СКЛАД ПЕРЕВОЗОК"], [World.SHOP, "МАГАЗИН И СЕРВИС"]]:
 		if position_on_map.distance_to(landmark[0]) < 22:
@@ -447,21 +541,27 @@ func update_hud() -> void:
 	var surface := "асфальт" if absf(position_on_map.x) < 5 else ("грунт" if absf(position_on_map.z - World.ROAD_Z) < 4 else "обочина")
 	hud.location.text = area
 	hud.details.text = "$%d  /  %s" % [money, "%d км/ч   •   %s" % [int(absf(truck.speed) * 3.6), surface] if driving else "Пешком"]
-	if driving:
-		hud.objective.text = "%s   %0.1f л   %d °C   %d%%" % ["Двигатель работает" if ignition else "I • зажигание", fuel, int(heat), int(100 * (1 - wear))]
+	if riding:
+		hud.details.text = "$%d  /  Мопед • %d км/ч" % [money, int(moped.speed * 3.6)]
+		hud.objective.text = "Двигатель работает   /   Space тормоз   /   F слезть"
+	elif driving:
+		var status := "Двигатель работает" if ignition else ("Запуск…" if crank_left > 0 else "I • зажигание")
+		hud.objective.text = "%s   Бензин %d%%   %d °C   Износ %d%%" % [status, roundi(fluid_level(2)), int(heat), int(100 * wear)]
 	else:
 		var hand := "Свободные руки"
 		if shop.held == -2:
 			hand = "Гаечный ключ"
 		elif shop.held <= -3:
-			hand = Workshop.FLUIDS[-3 - shop.held]
+			hand = "%s %d%%" % [Workshop.FLUIDS[-3 - shop.held], ceili(shop.canisters[-3 - shop.held])]
 		elif shop.held >= 0:
 			hand = Workshop.PARTS[shop.held][0]
 		hud.objective.text = "%s   /   Детали %d/%d" % [hand, shop.fastened(), Workshop.PARTS.size()]
 	hud.prompt.text = "E   " + target_name if not target.is_empty() else ""
+	if target == "moped":
+		hud.prompt.text = "F   Сесть на мопед"
 	if driving and job >= 0 and truck.position.distance_to(World.STOPS[job]) < 8:
 		hud.prompt.text = "E   Сдать груз" if absf(truck.speed) <= 1 else "Space   Остановиться у метки"
-	hud.crosshair.visible = not driving
+	hud.crosshair.visible = not driving and not riding
 	hud.navigation.text = ""
 	var destination: Vector3
 	var caption: String
@@ -481,7 +581,10 @@ func update_hud() -> void:
 func menu(which: String) -> void:
 	var captions := {"main": "Rusty Pickup Simulator", "pause": "Пауза", "confirm": "Начать заново?", "depot": "Доска заказов", "shop": "Запчасти и сервис", "upgrade": "Верстак тюнинга", "map": "Карта округа", "journal": "Журнал", "inventory": "Инвентарь", "settings": "Настройки"}
 	hud.open(which, captions[which])
-	truck.sound(false, 0, 0)
+	truck.motor.silence()
+	moped.motor.silence()
+	if crank_left > 0:
+		crank_left = 0
 	match which:
 		"main":
 			hud.paragraph("Соберите мотор в гараже, оживите старый пикап и заработайте на его модернизацию.")
@@ -501,11 +604,11 @@ func menu(which: String) -> void:
 			hud.button("Сохранить и выйти в главное меню", func(): save_game(); menu("main"))
 			hud.button("Сохранить и закрыть игру", func(): save_game(); get_tree().quit())
 		"settings":
-			hud.button("Коробка передач • " + ("механическая (Q / R)" if manual else "автоматическая"), func(): manual = not manual; menu("settings"))
+			hud.button("Коробка передач • " + ("механическая (Z / R)" if manual else "автоматическая"), func(): manual = not manual; menu("settings"))
 			var channel := AudioServer.get_bus_index("Master")
 			hud.button("Звук • " + ("выключен" if AudioServer.is_bus_mute(channel) else "включён"), func(): AudioServer.set_bus_mute(channel, not AudioServer.is_bus_mute(channel)); menu("settings"))
 			hud.button("Дальность видимости • %d м" % int(camera.far), func(): camera.far = 750 if camera.far > 1000 else 1500; menu("settings"))
-			hud.paragraph("WASD — движение · Мышь — обзор · Shift — бег · Ctrl — присесть · Space — прыжок или ручник\nE / ЛКМ — действие · ПКМ — снять деталь или убрать предмет · F — кабина · I — зажигание\nL — фары · H — сигнал · Q / R — передачи · J — журнал · Tab — инвентарь · M — карта")
+			hud.paragraph("WASD — движение · Мышь — обзор · Shift — бег · Ctrl — присесть · Space — прыжок или ручник\nE / ЛКМ — действие · Q — положить предмет на землю · ПКМ — ослабить крепление · F — кабина · I — зажигание\nL — фары · H — сигнал · Z / R — передачи · J — журнал · Tab — инвентарь · M — карта")
 			hud.button("Назад", func(): menu("pause" if session else "main"))
 		"depot":
 			hud.paragraph("Подгоните исправный пикап к складу. Груз сразу появится в кузове. У цели остановитесь у метки и нажмите E.")
@@ -521,6 +624,7 @@ func menu(which: String) -> void:
 			var near := truck.position.distance_to(World.SHOP) < 13
 			hud.button("Бензин • до 24 л за $60", func(): service(false), not near or money < 60 or fuel >= 23.9)
 			hud.button("Ремонт • $90", func(): service(true), not near or money < 90 or wear < 0.01)
+			hud.button("Пополнить гаражные канистры • $45", refill_canisters, money < 45 or shop.canisters.min() >= 100)
 		"upgrade":
 			hud.paragraph("Заглушите мотор и оставьте пикап рядом с гаражом.")
 			for i in Workshop.UPGRADES.size():
@@ -535,8 +639,10 @@ func menu(which: String) -> void:
 			elif shop.assembled():
 				hud.paragraph("Новых заказов нет. Заедьте на склад перевозок и подойдите к доске.")
 			else:
-				hud.paragraph("Первая сборка\nВозьмите деталь с верстака, направьте взгляд под открытый капот и нажмите E. Возьмите гаечный ключ, наведитесь на установленную деталь и нажимайте E до полной затяжки. ПКМ освобождает руки или ослабляет выбранное крепление. После сборки залейте жидкости из канистр.\nСледующий шаг: %s." % shop.missing())
+				hud.paragraph("Первая сборка\nВозьмите деталь с верстака, направьте взгляд под открытый капот и нажмите E. Возьмите гаечный ключ, наведитесь на установленную деталь и нажимайте E до полной затяжки. Q кладёт предмет на землю, ПКМ ослабляет выбранное крепление. После сборки залейте не менее 25% масла и антифриза, затем бензин. Каждый нажим E переносит до 25 процентных пунктов, канистра остаётся в руках.\nСледующий шаг: %s." % shop.missing())
 		"inventory":
+			for i in 3:
+				hud.paragraph("%s   В пикапе %d%%   /   В канистре %d%%" % [Workshop.FLUIDS[i], roundi(fluid_level(i)), ceili(shop.canisters[i])])
 			var lines := PackedStringArray()
 			for i in Workshop.PARTS.size():
 				var requires := PackedStringArray()
@@ -575,9 +681,11 @@ func draw_map(control: Control) -> void:
 		control.draw_string(font, p + Vector2(12, 4), point[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#f9e3be"))
 	var p := map_point(truck.position).clamp(Vector2(12, 15), Vector2(979, 375))
 	control.draw_circle(p, 8, Color("#d2764c"), false, 3)
-	p = map_point(hunter.position if not driving else truck.position).clamp(Vector2(12, 15), Vector2(979, 375))
+	var bike := map_point(moped.position).clamp(Vector2(12, 15), Vector2(979, 375))
+	control.draw_circle(bike, 5, Color("#6bcfbd"), false, 2)
+	p = map_point(truck.position if driving else (moped.position if riding else hunter.position)).clamp(Vector2(12, 15), Vector2(979, 375))
 	control.draw_circle(p, 4, Color("#fff3d4"))
-	control.draw_string(font, Vector2(20, 29), "○ Пикап   • Игрок", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#f9e3be"))
+	control.draw_string(font, Vector2(20, 29), "○ Пикап   ○ Мопед   • Игрок", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#f9e3be"))
 	control.draw_string(font, Vector2(830, 29), "СЕВЕР ↓", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#f9e3be"))
 
 func service(repair: bool) -> void:
@@ -593,22 +701,37 @@ func service(repair: bool) -> void:
 	save_game()
 	menu("shop")
 
+func refill_canisters() -> void:
+	if money < 45 or shop.canisters.min() >= 100:
+		return
+	money -= 45
+	shop.canisters.fill(100.0)
+	shop.refresh()
+	save_game()
+	menu("shop")
+
 func recover() -> void:
 	driving = false
+	riding = false
+	moped.stop()
+	shop.return_items()
 	ignition = false
+	crank_left = 0
 	truck.speed = 0
 	truck.position = World.GARAGE
 	truck.rotation.y = PI / 2
+	if moped.hits_pickup(moped.position, truck):
+		moped.reset()
 	truck.hood.rotation.x = 0 if shop.assembled() else 1.13
 	hunter.position = START
 	yaw = PI
 	pitch = -0.12
 	lift = 0
 	jump_speed = 0
-	fuel = maxf(fuel, 2.0) if shop.liquid[2] else fuel
+	fuel = maxf(fuel, 2.0) if shop.assembled() else fuel
 	if wear >= 0.97:
 		wear = 0.82
-	truck.sound(false, 0, 0)
+	truck.motor.silence()
 	hud.hide_menu()
 	hud.toast("Пикап возвращён в гараж")
 	save_game()
@@ -632,8 +755,10 @@ func new_game() -> void:
 	owned.fill(false)
 	installed.fill(false)
 	shop.bolts.fill(-1)
-	shop.liquid.fill(false)
-	shop.held = -1
+	shop.reservoirs.fill(0.0)
+	shop.canisters.fill(100.0)
+	shop.return_items()
+	moped.reset()
 	truck.paint(Pickup.PAINT)
 	truck.cargo.hide()
 	truck.door.rotation.y = 0
@@ -641,12 +766,10 @@ func new_game() -> void:
 	for lamp in truck.headlights:
 		lamp.hide()
 	beacon.hide()
-	for fluid in shop.fluids:
-		fluid.show()
 	shop.refresh()
 	begin()
 	recover()
-	hud.toast("Подойдите к верстаку. J • инструкции, Tab • список деталей")
+	hud.toast("Мопед у ворот готов к поездке. J • сборка двигателя, Tab • детали и жидкости")
 
 func pack(at: Vector3) -> Array:
 	return [at.x, at.y, at.z]
@@ -660,9 +783,11 @@ func save_game() -> void:
 	if not session:
 		return
 	var data := {
-		"version": 1, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
+		"version": 2, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
 		"job": job, "completed": completed, "owned": owned, "installed": installed,
-		"bolts": shop.bolts, "liquid": shop.liquid, "held": shop.held,
+		"bolts": shop.bolts, "reservoirs": shop.reservoirs, "canisters": shop.canisters, "held": shop.held,
+		"items": shop.loose_items().map(func(item): return pack(item.position)),
+		"moped": pack(moped.position), "moped_yaw": moped.rotation.y, "riding": riding, "moped_light": moped.beam.visible,
 		"truck": pack(truck.position), "truck_yaw": truck.rotation.y, "player": pack(hunter.position),
 		"yaw": yaw, "pitch": pitch, "driving": driving, "manual": manual,
 		"hood": truck.hood.rotation.x > 0.4, "clock": clock
@@ -678,7 +803,7 @@ func save_game() -> void:
 
 func load_game() -> bool:
 	var data = JSON.parse_string(FileAccess.get_file_as_string(save_path))
-	if not data is Dictionary or data.get("version") != 1:
+	if not data is Dictionary or int(data.get("version", 0)) not in [1, 2]:
 		hud.paragraph("Сохранение не удалось прочитать.")
 		return false
 	money = maxi(0, int(data.get("money", 500)))
@@ -696,9 +821,18 @@ func load_game() -> bool:
 		installed[i] = owned[i] and i < saved_installed.size() and bool(saved_installed[i])
 	for i in shop.bolts.size():
 		shop.bolts[i] = clampi(int(saved_bolts[i]), -1, Workshop.PARTS[i][2]) if i < saved_bolts.size() else -1
+	var saved_reservoirs: Array = data.get("reservoirs", [])
+	var saved_canisters: Array = data.get("canisters", [])
 	for i in 3:
-		shop.liquid[i] = i < saved_liquid.size() and bool(saved_liquid[i])
-		shop.fluids[i].visible = not shop.liquid[i]
+		var filled := i < saved_liquid.size() and bool(saved_liquid[i])
+		if i < 2:
+			shop.reservoirs[i] = clampf(saved_reservoirs[i], 0, 100) if i < saved_reservoirs.size() else (100.0 if filled else 0.0)
+		shop.canisters[i] = clampf(saved_canisters[i], 0, 100) if i < saved_canisters.size() else 100.0
+	var items: Array = shop.loose_items()
+	var saved_items: Array = data.get("items", [])
+	for i in items.size():
+		var home: Vector3 = shop.item_homes[items[i]]
+		items[i].position = unpack(saved_items[i], home) if i < saved_items.size() else home
 	shop.held = clampi(int(data.get("held", -1)), -5, Workshop.PARTS.size() - 1)
 	shop.refresh()
 	truck.paint(Color("#4b6955") if installed[5] else Pickup.PAINT)
@@ -710,10 +844,16 @@ func load_game() -> bool:
 	yaw = data.get("yaw", 0)
 	pitch = data.get("pitch", 0)
 	driving = data.get("driving", false)
+	moped.reset()
+	moped.position = unpack(data.get("moped", []), Moped.START)
+	moped.rotation.y = data.get("moped_yaw", PI / 2)
+	moped.beam.visible = data.get("moped_light", false)
+	riding = not driving and data.get("riding", false)
 	manual = data.get("manual", false)
 	clock = fposmod(float(data.get("clock", 0.19)), 1.0)
 	world.update_daylight(clock)
 	ignition = false
+	crank_left = 0
 	lift = 0
 	jump_speed = 0
 	truck.cargo.visible = job >= 0

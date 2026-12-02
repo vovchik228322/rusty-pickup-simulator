@@ -18,6 +18,8 @@ const PARTS := [
 	["Воздушный фильтр", [8], 1, "#c08a50"]
 ]
 const FLUIDS := ["Масло", "Антифриз", "Топливо"]
+const FLUID_COLORS := [Color("#8b6636"), Color("#459b9b"), Color("#ab523e")]
+const PORTION := 25.0
 const UPGRADES := [
 	["Спортивный впуск", 620, "Разгон +35%, предельная скорость выше"],
 	["Грязевые шины", 730, "Лучше держат поворот и тянут на грунте"],
@@ -34,10 +36,15 @@ var fitted: Array[Node3D] = []
 var carried: Array[Node3D] = []
 var fluids: Array[Node3D] = []
 var slots: Array[Vector3] = []
+var hand_fluids: Array[Node3D] = []
+var fluid_labels: Array[Label3D] = []
+var item_homes := {}
 var wrench: Node3D
+var hand_wrench: Node3D
 var bench_marker: Vector3
 var bolts: Array[int] = []
-var liquid: Array[bool] = [false, false, false]
+var reservoirs: Array[float] = [0.0, 0.0]
+var canisters: Array[float] = [100.0, 100.0, 100.0]
 var held := -1
 
 func build(map, vehicle, camera: Camera3D) -> void:
@@ -55,23 +62,79 @@ func build(map, vehicle, camera: Camera3D) -> void:
 		fitted.append(component(vehicle, mount, i))
 		carried.append(component(camera, Vector3(0.43, -0.32, -0.71), i))
 	for i in 3:
-		var color: Color = [Color("#8b6636"), Color("#459b9b"), Color("#ab523e")][i]
-		var item := Node3D.new()
-		item.position = world.GARAGE + Vector3(4.6, 1.18, 3.95 + i * 0.50)
-		add_child(item)
-		world.box(item, Vector3.ZERO, Vector3(0.23, 0.34, 0.32), color)
-		world.box(item, Vector3(0, 0.195, -0.08), Vector3(0.12, 0.075, 0.10), Color("#363b36"))
+		var item := canister(self, world.GARAGE + Vector3(4.6, 1.18, 3.95 + i * 0.50), i)
 		fluids.append(item)
-	wrench = Node3D.new()
-	wrench.position = world.GARAGE + Vector3(4.55, 1.07, 3.32)
-	add_child(wrench)
-	world.box(wrench, Vector3.ZERO, Vector3(0.29, 0.045, 0.07), Color("#bbb9ad"))
-	world.cylinder(wrench, Vector3(0.15, 0.005, 0), 0.08, 0.08, 0.045, Color("#c4c0af"), 7)
+		hand_fluids.append(canister(camera, Vector3(0.39, -0.31, -0.73), i))
+		var label: Label3D = world.placard(item, Vector3(0, 0.35, 0), "", 0.0028)
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		fluid_labels.append(label)
+	wrench = make_wrench(self, world.GARAGE + Vector3(4.55, 1.07, 3.32))
+	hand_wrench = make_wrench(camera, Vector3(0.42, -0.29, -0.68))
+	hand_wrench.rotation.z = -0.42
+	for item in bench + fluids + [wrench]:
+		item_homes[item] = item.position
 	bench_marker = world.GARAGE + Vector3(-2.95, 1.25, 5.5)
 	world.box(self, bench_marker - Vector3(0, 0.62, 0), Vector3(1.7, 1.21, 0.67), Color("#655644"))
 	world.box(self, bench_marker, Vector3(1.8, 0.09, 0.72), Color("#a18157"))
 	world.placard(self, bench_marker + Vector3(0, 0.29, -0.39), "ТЮНИНГ", 0.011, PI)
 	refresh()
+
+func canister(parent: Node3D, at: Vector3, id: int) -> Node3D:
+	var item := Node3D.new()
+	item.position = at
+	parent.add_child(item)
+	world.box(item, Vector3.ZERO, Vector3(0.23, 0.34, 0.32), FLUID_COLORS[id])
+	world.box(item, Vector3(0, 0.195, -0.08), Vector3(0.12, 0.075, 0.10), Color("#363b36"))
+	world.box(item, Vector3(0, 0.185, 0.08), Vector3(0.055, 0.041, 0.12), FLUID_COLORS[id].darkened(0.3))
+	return item
+
+func make_wrench(parent: Node3D, at: Vector3) -> Node3D:
+	var tool := Node3D.new()
+	tool.position = at
+	parent.add_child(tool)
+	world.box(tool, Vector3.ZERO, Vector3(0.29, 0.045, 0.07), Color("#bbb9ad"))
+	world.cylinder(tool, Vector3(0.15, 0.005, 0), 0.08, 0.08, 0.045, Color("#c4c0af"), 7)
+	return tool
+
+func loose_items() -> Array:
+	return bench + fluids + [wrench]
+
+func return_items() -> void:
+	for item in item_homes:
+		item.position = item_homes[item]
+	held = -1
+	refresh()
+
+func drop_spot_free(at: Vector3) -> bool:
+	for item in loose_items():
+		if item.visible and item.global_position.y < 0.3:
+			var base: Vector3 = item.global_position.slide(Vector3.UP)
+			if base.distance_to(at) < 0.37:
+				return false
+	return true
+
+func drop(at: Vector3) -> bool:
+	if held == -1:
+		return false
+	var item: Node3D = wrench
+	if held >= 0:
+		item = bench[held]
+	elif held <= -3:
+		item = fluids[-held - 3]
+	item.global_position = at + Vector3.UP * (0.18 if held <= -3 else 0.09)
+	held = -1
+	refresh()
+	return true
+
+func take_fluid(id: int) -> void:
+	held = -3 - id
+	refresh()
+
+func transfer(id: int, level: float) -> float:
+	var moved := minf(PORTION, minf(canisters[id], 100.0 - level))
+	canisters[id] -= moved
+	refresh()
+	return moved
 
 func component(parent: Node3D, at: Vector3, id: int) -> Node3D:
 	var node := Node3D.new()
@@ -100,12 +163,18 @@ func refresh() -> void:
 		bench[i].visible = bolts[i] < 0 and held != i
 		fitted[i].visible = bolts[i] >= 0
 		carried[i].visible = held == i
+	for i in 3:
+		fluids[i].visible = held != -3 - i
+		hand_fluids[i].visible = held == -3 - i
+		fluid_labels[i].text = "%s %d%%" % [FLUIDS[i], ceili(canisters[i])]
+	wrench.visible = held != -2
+	hand_wrench.visible = held == -2
 
 func assembled() -> bool:
 	for i in PARTS.size():
 		if bolts[i] < PARTS[i][2]:
 			return false
-	return liquid.all(func(filled): return filled)
+	return reservoirs.all(func(level): return level >= PORTION)
 
 func fastened() -> int:
 	var count := 0
@@ -117,8 +186,8 @@ func missing() -> String:
 	for i in PARTS.size():
 		if bolts[i] < PARTS[i][2]:
 			return PARTS[i][0]
-	for i in 3:
-		if not liquid[i]:
+	for i in reservoirs.size():
+		if reservoirs[i] < PORTION:
 			return FLUIDS[i]
 	return ""
 
@@ -154,5 +223,7 @@ func remove(i: int) -> String:
 		if bolts[j] >= 0 and i in PARTS[j][1]:
 			return "Сначала снимите: " + PARTS[j][0]
 	bolts[i] -= 1
+	if bolts[i] < 0:
+		bench[i].position = item_homes[bench[i]]
 	refresh()
 	return "%s: %s" % [PARTS[i][0], "на верстаке" if bolts[i] < 0 else "болт ослаблен"]

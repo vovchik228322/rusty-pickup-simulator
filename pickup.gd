@@ -18,9 +18,7 @@ var dash: Label3D
 var headlights: Array[SpotLight3D] = []
 var brake_lights: Array[MeshInstance3D] = []
 var paintwork: Array[MeshInstance3D] = []
-var audio_player: AudioStreamPlayer3D
-var audio_generator: AudioStreamGeneratorPlayback
-var phase := 0.0
+var motor := preload("res://motor_audio.gd").new()
 var world
 
 func build(map) -> void:
@@ -95,18 +93,10 @@ func build(map) -> void:
 	for x in [-0.42, 0.42]:
 		world.box(cargo, Vector3(x, 0.58, 0), Vector3(0.09, 0.045, 1.02), Color("#d4ae75"))
 	cargo.hide()
-	for i in 42:
-		var side := -1.0 if i % 2 == 0 else 1.0
-		var z: float = world.rng.randf_range(-2.18, 2.18)
-		world.box(body, Vector3(side * 0.928, world.rng.randf_range(0.54, 0.82), z), Vector3(0.013, world.rng.randf_range(0.015, 0.085), world.rng.randf_range(0.03, 0.24)), Color("#693a2d").lightened(world.rng.randf_range(0, 0.15)))
-	audio_player = AudioStreamPlayer3D.new()
-	var stream := AudioStreamGenerator.new()
-	stream.mix_rate = 22050
-	stream.buffer_length = 0.13
-	audio_player.stream = stream
-	audio_player.unit_size = 5
-	audio_player.volume_db = -16
-	add_child(audio_player)
+	motor.position = Vector3(0, 0.7, -1.02)
+	add_child(motor)
+	motor.build(8)
+	paint(PAINT)
 
 func panel(parent: Node3D, at: Vector3, size: Vector3) -> void:
 	paintwork.append(world.box(parent, at, size, PAINT))
@@ -119,25 +109,12 @@ func pivot(at: Vector3, parent: Node3D = null) -> Node3D:
 
 func paint(color: Color) -> void:
 	for panel_mesh in paintwork:
-		panel_mesh.material_override = world.material(color)
+		panel_mesh.material_override = world.surfaces.paint(color)
 
 func sound(active: bool, rpm: float, throttle: float) -> void:
-	if not active:
-		if audio_player.playing:
-			audio_player.stop()
-		return
-	if not audio_player.playing:
-		audio_player.play()
-		audio_generator = audio_player.get_stream_playback()
-	if audio_generator == null:
-		return
-	var frequency := rpm / 60.0 * 2.0
-	for i in audio_generator.get_frames_available():
-		phase = fposmod(phase + frequency / 22050.0, 1.0)
-		var pulse := sin(TAU * phase) * 0.45 + sin(TAU * phase * 2.0) * 0.20 + sin(TAU * phase * 3.0) * 0.12
-		audio_generator.push_frame(Vector2.ONE * pulse * (0.30 + absf(throttle) * 0.35))
+	motor.update_motor(active, rpm, throttle)
 
-func drive(dt: float, throttle: float, turn: float, braking: bool, torque: float, grip: float, limit: float, brakes: float) -> bool:
+func drive(dt: float, throttle: float, turn: float, braking: bool, torque: float, grip: float, limit: float, brakes: float, moped: Node3D) -> bool:
 	var asphalt := absf(position.x) < 5
 	var dirt := absf(position.z + 347) < 3.6 or absf(position.z - 10) < 4
 	var terrain := 1.0 if asphalt else (0.8 if dirt else 0.53)
@@ -156,6 +133,9 @@ func drive(dt: float, throttle: float, turn: float, braking: bool, torque: float
 	var next := position - transform.basis.z * speed * dt
 	var forward := -transform.basis.z
 	var impact: bool = world.blocked(next + forward * 1.60, 0.91) or world.blocked(next - forward * 1.56, 0.91)
+	var bike := to_local(moped.position - (next - position))
+	if absf(bike.x) < 1.45 and absf(bike.z) < 2.88:
+		impact = true
 	if impact:
 		var damaging := absf(speed) > 2.8
 		speed = 0

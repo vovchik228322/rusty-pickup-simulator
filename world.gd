@@ -10,6 +10,7 @@ const ROAD_Z := -347.0
 var obstacles: Array[Rect2] = []
 var rng := RandomNumberGenerator.new()
 var materials := {}
+var surfaces := preload("res://surfaces.gd").new()
 var ambient: Environment
 var sunlight: DirectionalLight3D
 
@@ -28,6 +29,7 @@ func material(color: Color) -> StandardMaterial3D:
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = color
 		mat.roughness = 0.94
+		surfaces.decorate(mat, color)
 		materials[color] = mat
 	return materials[color]
 
