@@ -1,0 +1,171 @@
+extends Node3D
+
+const START := Vector3(19, 0, 10)
+const PAINT := Color("#974e35")
+const DARK := Color("#272c2a")
+const STEEL := Color("#9b9c8b")
+
+var speed := 0.0
+var steering := 0.0
+var odometer := 0.0
+var hood: Node3D
+var door: Node3D
+var tailgate: Node3D
+var cargo: Node3D
+var wheels: Array[Node3D] = []
+var front_wheels: Array[Node3D] = []
+var dash: Label3D
+var headlights: Array[SpotLight3D] = []
+var brake_lights: Array[MeshInstance3D] = []
+var paintwork: Array[MeshInstance3D] = []
+var audio_player: AudioStreamPlayer3D
+var audio_generator: AudioStreamGeneratorPlayback
+var phase := 0.0
+var world
+
+func build(map) -> void:
+	world = map
+	position = START
+	rotation.y = PI / 2
+	var body := Node3D.new()
+	add_child(body)
+	panel(body, Vector3(0, 0.66, 0), Vector3(1.84, 0.45, 4.72))
+	panel(body, Vector3(0, 0.89, 0.88), Vector3(1.87, 0.45, 2.15))
+	panel(body, Vector3(0, 1.99, -0.05), Vector3(1.92, 0.12, 1.55))
+	panel(body, Vector3(0, 1.25, 0.68), Vector3(1.84, 1.39, 0.12))
+	for x in [-0.88, 0.88]:
+		for z in [-0.8, 0.69]:
+			panel(body, Vector3(x, 1.57, z), Vector3(0.12, 0.82, 0.12))
+		panel(body, Vector3(x, 1.02, 1.47), Vector3(0.18, 0.58, 1.6))
+		panel(body, Vector3(x, 0.98, -1.55), Vector3(0.17, 0.49, 1.52))
+		world.box(body, Vector3(x * 1.22, 1.53, -0.59), Vector3(0.23, 0.16, 0.13), STEEL)
+	door = pivot(Vector3(-0.88, 0.9, -0.75))
+	panel(door, Vector3(0, 0.04, 0.68), Vector3(0.12, 0.53, 1.4))
+	world.box(door, Vector3(-0.067, 0.18, 1.02), Vector3(0.04, 0.06, 0.19), STEEL)
+	panel(body, Vector3(0.88, 0.94, -0.01), Vector3(0.12, 0.53, 1.4))
+	hood = pivot(Vector3(0, 1.25, -0.83))
+	panel(hood, Vector3(0, 0, -0.75), Vector3(1.85, 0.12, 1.5))
+	hood.rotation.x = 1.13
+	tailgate = pivot(Vector3(0, 0.83, 2.32))
+	panel(tailgate, Vector3(0, 0.19, 0), Vector3(1.82, 0.48, 0.14))
+	for z in [-2.4, 2.4]:
+		world.box(body, Vector3(0, 0.61, z), Vector3(1.96, 0.2, 0.16), STEEL)
+	world.box(body, Vector3(0, 0.98, -2.27), Vector3(1.79, 0.48, 0.16), DARK)
+	for i in 6:
+		world.box(body, Vector3((i - 2.5) * 0.14, 0.99, -2.36), Vector3(0.06, 0.28, 0.025), STEEL)
+	for x in [-0.69, 0.69]:
+		world.box(body, Vector3(x, 1.03, -2.37), Vector3(0.33, 0.24, 0.12), Color("#eddaa1"))
+		brake_lights.append(world.box(body, Vector3(x, 1.05, 2.41), Vector3(0.22, 0.24, 0.08), Color("#782d27")))
+		var beam := SpotLight3D.new()
+		beam.position = Vector3(x, 1.06, -2.47)
+		beam.rotation_degrees.x = -7
+		beam.light_color = Color("#ffdfad")
+		beam.spot_range = 38
+		beam.spot_angle = 33
+		beam.visible = false
+		add_child(beam)
+		headlights.append(beam)
+	for x in [-0.92, 0.92]:
+		for z in [-1.52, 1.46]:
+			var hub := pivot(Vector3(x, 0.44, z))
+			var tire := pivot(Vector3.ZERO, hub)
+			var rubber: MeshInstance3D = world.cylinder(tire, Vector3.ZERO, 0.43, 0.43, 0.3, DARK, 16)
+			rubber.rotation.z = PI / 2
+			var rim: MeshInstance3D = world.cylinder(tire, Vector3(signf(x) * 0.156, 0, 0), 0.24, 0.24, 0.028, STEEL, 12)
+			rim.rotation.z = PI / 2
+			world.box(tire, Vector3(signf(x) * 0.18, 0.08, 0), Vector3(0.028, 0.19, 0.047), DARK)
+			wheels.append(tire)
+			if z < 0:
+				front_wheels.append(hub)
+	world.box(body, Vector3(0, 1.23, -0.71), Vector3(1.74, 0.13, 0.39), DARK)
+	for x in [-0.44, 0.44]:
+		world.box(body, Vector3(x, 0.96, 0.25), Vector3(0.62, 0.18, 0.58), Color("#67594b"))
+		world.box(body, Vector3(x, 1.19, 0.47), Vector3(0.62, 0.64, 0.11), Color("#67594b"))
+	var wheel_center := Vector3(-0.43, 1.29, -0.43)
+	for i in 12:
+		var angle := TAU * i / 12
+		var spoke: MeshInstance3D = world.box(body, wheel_center + Vector3(cos(angle) * 0.21, sin(angle) * 0.18, 0), Vector3(0.111, 0.039, 0.036), DARK)
+		spoke.rotation.z = angle + PI / 2
+	world.box(body, wheel_center, Vector3(0.35, 0.045, 0.04), STEEL)
+	world.box(body, Vector3(-0.42, 1.40, -0.82), Vector3(0.61, 0.18, 0.06), Color("#323932"))
+	dash = world.placard(body, Vector3(-0.42, 1.42, -0.783), "", 0.00122)
+	dash.modulate = Color("#f3cc89")
+	cargo = pivot(Vector3(0, 0.89, 1.43))
+	world.box(cargo, Vector3(0, 0.28, 0), Vector3(1.18, 0.56, 1.01), Color("#ab8457"))
+	for x in [-0.42, 0.42]:
+		world.box(cargo, Vector3(x, 0.58, 0), Vector3(0.09, 0.045, 1.02), Color("#d4ae75"))
+	cargo.hide()
+	for i in 42:
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var z: float = world.rng.randf_range(-2.18, 2.18)
+		world.box(body, Vector3(side * 0.928, world.rng.randf_range(0.54, 0.82), z), Vector3(0.013, world.rng.randf_range(0.015, 0.085), world.rng.randf_range(0.03, 0.24)), Color("#693a2d").lightened(world.rng.randf_range(0, 0.15)))
+	audio_player = AudioStreamPlayer3D.new()
+	var stream := AudioStreamGenerator.new()
+	stream.mix_rate = 22050
+	stream.buffer_length = 0.13
+	audio_player.stream = stream
+	audio_player.unit_size = 5
+	audio_player.volume_db = -16
+	add_child(audio_player)
+
+func panel(parent: Node3D, at: Vector3, size: Vector3) -> void:
+	paintwork.append(world.box(parent, at, size, PAINT))
+
+func pivot(at: Vector3, parent: Node3D = null) -> Node3D:
+	var node := Node3D.new()
+	node.position = at
+	(self if parent == null else parent).add_child(node)
+	return node
+
+func paint(color: Color) -> void:
+	for panel_mesh in paintwork:
+		panel_mesh.material_override = world.material(color)
+
+func sound(active: bool, rpm: float, throttle: float) -> void:
+	if not active:
+		if audio_player.playing:
+			audio_player.stop()
+		return
+	if not audio_player.playing:
+		audio_player.play()
+		audio_generator = audio_player.get_stream_playback()
+	if audio_generator == null:
+		return
+	var frequency := rpm / 60.0 * 2.0
+	for i in audio_generator.get_frames_available():
+		phase = fposmod(phase + frequency / 22050.0, 1.0)
+		var pulse := sin(TAU * phase) * 0.45 + sin(TAU * phase * 2.0) * 0.20 + sin(TAU * phase * 3.0) * 0.12
+		audio_generator.push_frame(Vector2.ONE * pulse * (0.30 + absf(throttle) * 0.35))
+
+func drive(dt: float, throttle: float, turn: float, braking: bool, torque: float, grip: float, limit: float, brakes: float) -> bool:
+	var asphalt := absf(position.x) < 5
+	var dirt := absf(position.z + 347) < 3.6 or absf(position.z - 10) < 4
+	var terrain := 1.0 if asphalt else (0.8 if dirt else 0.53)
+	steering = move_toward(steering, turn, dt * 4.5)
+	var resistance := 0.55 if asphalt else (1.1 if dirt else 2.15)
+	if braking:
+		speed = move_toward(speed, 0, dt * brakes)
+	elif throttle != 0 and signf(throttle) != signf(speed) and absf(speed) > 0.3:
+		speed = move_toward(speed, 0, dt * brakes * 0.8)
+	elif throttle != 0:
+		var target := (limit if throttle > 0 else -6.5) * (0.65 + 0.35 * terrain)
+		speed = move_toward(speed, target, dt * torque * terrain)
+	else:
+		speed = move_toward(speed, 0, dt * resistance)
+	rotation.y -= steering * clampf(speed / 5.5, -0.75, 1.0) * (1.48 - clampf(absf(speed) / 48, 0, 0.67)) * lerpf(terrain, 1.0, grip) * dt
+	var next := position - transform.basis.z * speed * dt
+	var forward := -transform.basis.z
+	var impact: bool = world.blocked(next + forward * 1.60, 0.91) or world.blocked(next - forward * 1.56, 0.91)
+	if impact:
+		var damaging := absf(speed) > 2.8
+		speed = 0
+		return damaging
+	odometer += position.distance_to(next)
+	position = next
+	for hub in front_wheels:
+		hub.rotation.y = -steering * 0.47
+	for tire in wheels:
+		tire.rotate_x(-speed * dt / 0.43)
+	for lamp in brake_lights:
+		lamp.material_override = world.material(Color("#ff6046") if braking else Color("#782d27"))
+	return false

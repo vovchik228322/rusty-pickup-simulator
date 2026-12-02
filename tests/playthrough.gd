@@ -1,0 +1,143 @@
+extends SceneTree
+
+const Game := preload("res://game.gd")
+const World := preload("res://world.gd")
+const Workshop := preload("res://workshop.gd")
+const STEP := 1.0 / 60.0
+
+var failures := 0
+
+func _initialize() -> void:
+	call_deferred("run")
+
+func check(condition: bool, description: String) -> void:
+	if not condition:
+		failures += 1
+		push_error(description)
+
+func look(game: Node3D, at: Vector3) -> void:
+	game.update_camera()
+	game.camera.look_at(at)
+
+func use(game: Node3D, at: Vector3) -> void:
+	look(game, at)
+	game.interact()
+
+func drive_for(game: Node3D, seconds: float, throttle: float, turn := 0.0, brake := false) -> void:
+	for i in roundi(seconds / STEP):
+		game.drive_step(STEP, throttle, turn, brake)
+		game.tick_engine(STEP)
+
+func run() -> void:
+	var game := Game.new()
+	root.add_child(game)
+	game.set_physics_process(false)
+	game.save_path = "user://playthrough-test.json"
+	game.new_game()
+	check(game.money == 500 and not game.purchase(0), "Incorrect starting balance or purchase without funds")
+	game.hunter.position = World.GARAGE + Vector3(0, 0, 1.7)
+	game.key(KEY_F)
+	game.key(KEY_I)
+	check(game.driving and not game.ignition, "Incomplete engine started")
+	game.key(KEY_F)
+	var garage := World.GARAGE
+	var hood := game.truck.to_global(Vector3(0, 1.3, -1.67))
+	game.hunter.position = garage + Vector3(2.5, 0, -2.95)
+	use(game, game.shop.bench[1].global_position)
+	check(game.shop.held == 1, "Could not pick up a part from the bench")
+	game.hunter.position = garage + Vector3(-2.2, 0, 1.5)
+	use(game, hood)
+	check(game.shop.bolts[1] == -1, "Installed without required dependency")
+	game.secondary()
+	for i in Workshop.PARTS.size():
+		var part: Vector3 = game.shop.bench[i].global_position
+		game.hunter.position = Vector3(garage.x + 2.5, 0, part.z)
+		use(game, part)
+		check(game.shop.held == i, "Part aim did not select index %d" % i)
+		game.hunter.position = garage + Vector3(-2.2, 0, 1.55)
+		use(game, hood)
+		check(game.shop.bolts[i] == 0, "Mount failed for %d" % i)
+		game.hunter.position = garage + Vector3(2.5, 0, 3.32)
+		use(game, game.shop.wrench.global_position)
+		check(game.shop.held == -2, "Could not get wrench")
+		game.hunter.position = garage + Vector3(-2.2, 0, 1.55)
+		for bolt in Workshop.PARTS[i][2]:
+			use(game, game.shop.fitted[i].global_position)
+		check(game.shop.bolts[i] == Workshop.PARTS[i][2], "Bolt did not fasten for %d" % i)
+		game.hunter.position = garage + Vector3(2.5, 0, 3.32)
+		use(game, game.shop.wrench.global_position)
+	for i in 3:
+		var fluid: Vector3 = game.shop.fluids[i].global_position
+		game.hunter.position = Vector3(garage.x + 2.5, 0, fluid.z)
+		use(game, fluid)
+		check(game.shop.held == -3 - i, "Could not pick up fluid %d" % i)
+		game.hunter.position = garage + Vector3(-2.2, 0, 1.55)
+		use(game, hood)
+	check(game.shop.assembled() and game.fuel == 18, "Assembly or fluids incomplete")
+	game.key(KEY_F)
+	game.key(KEY_I)
+	check(game.ignition, "Assembled engine did not start")
+	drive_for(game, 4, 1)
+	check(game.truck.position.x < 5 and game.truck.speed > 5, "Pickup could not leave garage")
+	drive_for(game, 2, 0, 0, true)
+	game.truck.position = World.DEPOT + Vector3(0, 0, 5)
+	game.truck.rotation.y = 0
+	game.key(KEY_F)
+	game.hunter.position = World.DEPOT + Vector3(1.7, 0, 0)
+	game.interact()
+	check(game.hud.mode == "depot", "Could not open depot")
+	check(game.accept(0), "Could not accept delivery")
+	game.hud.hide_menu()
+	check(game.truck.cargo.visible, "Cargo failed to load")
+	check(not game.deliver() and game.money == 500, "Paid out away from destination")
+	game.truck.position = Vector3(0, 0, -49)
+	game.hunter.position = Vector3(1.7, 0, -49)
+	game.key(KEY_F)
+	check(game.driving, "Cannot enter cabin at depot")
+	drive_for(game, 14, 1)
+	check(game.truck.position.z < -245, "Could not drive the delivery route")
+	drive_for(game, 4, 0, 0, true)
+	game.truck.position = World.STOPS[0]
+	game.interact()
+	check(game.money == 1180 and game.completed == 1 and game.job == -1 and not game.truck.cargo.visible, "Delivery reward or cleanup failed")
+	game.truck.position = World.SHOP + Vector3(0, 0, 5)
+	game.key(KEY_F)
+	game.hunter.position = World.SHOP + Vector3(1.7, 0, 0)
+	game.interact()
+	check(game.hud.mode == "shop", "Could not open shop")
+	check(game.purchase(0) and game.money == 560 and not game.purchase(0), "Purchase could not debit exactly once")
+	check(not game.fit(0), "Upgrade could be installed at store")
+	game.hud.hide_menu()
+	game.truck.position = Vector3(0, 0, 0)
+	game.truck.rotation.y = 0
+	game.truck.speed = 0
+	drive_for(game, 1, 1)
+	var stock_speed: float = game.truck.speed
+	game.recover()
+	game.hunter.position = game.shop.bench_marker.slide(Vector3.UP) + Vector3(0, 0, -1.6)
+	use(game, game.shop.bench_marker)
+	check(game.hud.mode == "upgrade", "Could not open upgrade bench")
+	check(game.fit(0), "Upgrade refused at the garage")
+	game.hud.hide_menu()
+	game.truck.position = Vector3(0, 0, 0)
+	game.truck.rotation.y = 0
+	game.truck.speed = 0
+	game.driving = true
+	game.start_engine()
+	drive_for(game, 1, 1)
+	check(game.truck.speed > stock_speed * 1.27, "Installed intake did not improve acceleration")
+	game.menu("map")
+	await process_frame
+	game.save_game()
+	var location: Vector3 = game.truck.position
+	var fuel: float = game.fuel
+	game.money = 0
+	game.shop.bolts.fill(-1)
+	game.installed.fill(false)
+	game.truck.position = Vector3.ZERO
+	check(game.load_game(), "Saved data could not be loaded")
+	check(game.money == 560 and game.installed[0] and game.shop.assembled() and game.completed == 1, "Save lost gameplay progress")
+	check(game.truck.position.is_equal_approx(location) and is_equal_approx(game.fuel, fuel), "Save lost pickup position or fuel")
+	DirAccess.remove_absolute(game.save_path)
+	print("PLAYTHROUGH: ", "PASS" if failures == 0 else "%d failures" % failures)
+	quit(0 if failures == 0 else 1)

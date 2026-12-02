@@ -35,6 +35,7 @@ jobs:
           set -eu
           godot --headless --editor --import
           godot --headless --quit-after 120
+          godot --headless --script tests/playthrough.gd
           mkdir -p "$RUNNER_TEMP/windows"
           godot --headless --export-release "Windows Desktop" "$RUNNER_TEMP/windows/RustyPickup.exe"
           test -s "$RUNNER_TEMP/windows/RustyPickup.exe"

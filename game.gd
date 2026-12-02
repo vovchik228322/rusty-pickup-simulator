@@ -1,0 +1,723 @@
+extends Node3D
+
+const World := preload("res://world.gd")
+const Pickup := preload("res://pickup.gd")
+const Workshop := preload("res://workshop.gd")
+const Hud := preload("res://hud.gd")
+const SAVE := "user://rusty-save.json"
+const START := Vector3(21.6, 0, 4.25)
+const JOBS := [
+	["Мешки для фермы", 680],
+	["Запчасти для лесопилки", 910],
+	["Доски для причала", 1190]
+]
+
+var world := World.new()
+var truck := Pickup.new()
+var shop := Workshop.new()
+var hud := Hud.new()
+var camera := Camera3D.new()
+var hunter := Node3D.new()
+var yaw := PI
+var pitch := -0.22
+var lift := 0.0
+var jump_speed := 0.0
+var driving := false
+var ignition := false
+var manual := false
+var gear := 1
+var rpm := 750.0
+var fuel := 0.0
+var heat := 20.0
+var wear := 0.0
+var money := 500
+var job := -1
+var completed := 0
+var owned: Array[bool] = [false, false, false, false, false, false]
+var installed: Array[bool] = [false, false, false, false, false, false]
+var target := ""
+var target_id := -1
+var target_name := ""
+var session := false
+var save_timer := 0.0
+var clock := 0.19
+var beacon: Node3D
+var save_path := SAVE
+
+func _ready() -> void:
+	add_child(world)
+	world.build()
+	add_child(truck)
+	truck.build(world)
+	add_child(hunter)
+	hunter.position = START
+	add_child(camera)
+	camera.current = true
+	camera.far = 1500
+	camera.fov = 78
+	add_child(shop)
+	shop.build(world, truck, camera)
+	add_child(hud)
+	hud.build()
+	beacon = Node3D.new()
+	add_child(beacon)
+	world.cylinder(beacon, Vector3(0, 0.018, 0), 2.45, 2.45, 0.026, Color("#e8a952"), 24)
+	var flag := world.placard(beacon, Vector3(0, 2.45, 0), "◆", 0.023)
+	flag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	beacon.hide()
+	update_camera()
+	menu("main")
+
+func down(code: Key) -> bool:
+	return Input.is_physical_key_pressed(code)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and hud.mode.is_empty():
+		yaw -= event.relative.x * 0.0024
+		pitch = clampf(pitch - event.relative.y * 0.0024, -1.32, 1.10)
+		if driving:
+			yaw = clampf(yaw, -1.72, 1.72)
+	if event is InputEventMouseButton and event.pressed and hud.mode.is_empty():
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			interact()
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			secondary()
+	if event is InputEventKey and event.pressed and not event.echo:
+		key(event.physical_keycode)
+
+func key(code: Key) -> void:
+	if code == KEY_ESCAPE:
+		if hud.mode.is_empty():
+			save_game()
+			menu("pause")
+		elif hud.mode == "confirm":
+			menu("main")
+		elif hud.mode == "settings":
+			menu("pause" if session else "main")
+		elif session and hud.mode != "main":
+			hud.hide_menu()
+		return
+	if not hud.mode.is_empty():
+		return
+	match code:
+		KEY_E: interact()
+		KEY_F: seat()
+		KEY_I: start_engine()
+		KEY_L:
+			var enabled: bool = not truck.headlights[0].visible
+			for lamp in truck.headlights:
+				lamp.visible = enabled
+			hud.toast("Фары включены" if enabled else "Фары выключены")
+		KEY_H:
+			if driving:
+				horn()
+		KEY_Q:
+			if manual and driving:
+				gear = maxi(1, gear - 1)
+		KEY_R:
+			if manual and driving:
+				gear = mini(4, gear + 1)
+		KEY_SPACE:
+			if not driving and is_zero_approx(lift):
+				jump_speed = 4.5
+		KEY_J: menu("journal")
+		KEY_M: menu("map")
+		KEY_TAB: menu("inventory")
+		KEY_BACKSPACE:
+			if not driving and hunter.position.distance_to(truck.position) > 160:
+				hunter.position = truck.position + Vector3(2.4, 0, 0)
+			else:
+				hud.toast("Используйте эвакуацию в меню паузы")
+
+func _physics_process(dt: float) -> void:
+	if not session or not hud.mode.is_empty():
+		return
+	if driving:
+		var throttle := float(down(KEY_W)) - float(down(KEY_S))
+		var turn := float(down(KEY_D)) - float(down(KEY_A))
+		drive_step(dt, throttle, turn, down(KEY_SPACE))
+	else:
+		walk_step(dt)
+	tick_engine(dt)
+	clock = fposmod(clock + dt / 1080.0, 1)
+	world.update_daylight(clock)
+	update_camera()
+	choose_target()
+	update_hud()
+	save_timer += dt
+	if save_timer >= 12.0:
+		save_timer = 0.0
+		save_game()
+
+func walk_step(dt: float) -> void:
+	var movement := Vector3(float(down(KEY_D)) - float(down(KEY_A)), 0, float(down(KEY_S)) - float(down(KEY_W)))
+	var pace := 2.15 if down(KEY_CTRL) else (7.4 if down(KEY_SHIFT) else 4.9)
+	var step := movement.normalized().rotated(Vector3.UP, yaw) * pace * dt
+	var next := hunter.position + step
+	if can_walk(next):
+		hunter.position = next
+	elif can_walk(hunter.position + Vector3(step.x, 0, 0)):
+		hunter.position.x += step.x
+	elif can_walk(hunter.position + Vector3(0, 0, step.z)):
+		hunter.position.z += step.z
+	if lift > 0 or jump_speed > 0:
+		jump_speed -= 10.4 * dt
+		lift = maxf(lift + jump_speed * dt, 0)
+		if lift == 0:
+			jump_speed = 0
+
+func can_walk(at: Vector3) -> bool:
+	if world.blocked(at, 0.24):
+		return false
+	var local := truck.to_local(at)
+	return absf(local.x) > 1.05 or absf(local.z) > 2.48
+
+func drive_step(dt: float, throttle: float, turn: float, handbrake: bool) -> void:
+	if not manual:
+		gear = clampi(1 + int(absf(truck.speed) / 8.0), 1, 4)
+	var torque := 3.9 * (1.0 + 0.35 * int(installed[0]) + 0.55 * int(installed[4]))
+	torque *= (1.0 - 0.68 * wear) * (1.0 - (gear - 1) * 0.11)
+	var limit := minf(29.5 + 2.5 * int(installed[0]) + 5.0 * int(installed[4]), gear * 8.5)
+	var grip := 0.68 if installed[1] else 0.14
+	if installed[1] and absf(truck.position.x) > 5.0:
+		torque *= 1.32
+	var brakes := 12.0 * (1.55 if installed[2] else 1.0)
+	var collision := truck.drive(dt, throttle if ignition else 0.0, turn, handbrake, torque, grip, limit, brakes)
+	if collision:
+		wear = minf(1, wear + 0.045)
+		hud.toast("Удар • состояние %d%%" % int((1 - wear) * 100))
+	var desired_rpm := 750.0 + absf(truck.speed) / (gear * 8.5) * 3650 + maxf(throttle, 0) * 360
+	rpm = move_toward(rpm, desired_rpm if ignition else 0.0, dt * 3300)
+	truck.sound(ignition, rpm, throttle)
+
+func tick_engine(dt: float) -> void:
+	if ignition:
+		fuel = maxf(0, fuel - dt * (0.008 + absf(truck.speed) * 0.00155) * (1.3 if installed[4] else 1.0))
+		var target_heat := 74.0 + absf(truck.speed) * (1.35 if not installed[3] else 0.58) + wear * 30
+		heat = move_toward(heat, target_heat, dt * 0.9)
+		if heat > 107:
+			wear = minf(1, wear + dt * 0.003)
+		if fuel <= 0 or wear >= 0.97:
+			ignition = false
+			hud.toast("Двигатель заглох • " + ("нет топлива" if fuel <= 0 else "нужен ремонт"))
+	else:
+		heat = move_toward(heat, 20, dt * 0.6)
+	if not driving:
+		truck.sound(ignition, 750, 0)
+	truck.dash.text = "%03d км/ч   %04d об/мин\n%d л   %d °C   %s" % [int(absf(truck.speed) * 3.6), int(rpm) if ignition else 0, int(fuel), int(heat), str(gear) if ignition else "—"]
+
+func update_camera() -> void:
+	if driving:
+		camera.position = truck.to_global(Vector3(-0.43, 1.58, 0.21))
+		camera.rotation = Vector3(pitch, truck.rotation.y + yaw, 0)
+	else:
+		camera.position = hunter.position + Vector3(0, (1.18 if down(KEY_CTRL) else 1.65) + lift, 0)
+		camera.rotation = Vector3(pitch, yaw, 0)
+
+func seat() -> void:
+	if driving:
+		if absf(truck.speed) > 0.9:
+			hud.toast("Остановите пикап, чтобы выйти")
+			return
+		for candidate in [Vector3(-1.64, 0, 0), Vector3(1.64, 0, 0), Vector3(0, 0, 3.05)]:
+			var exit_point := truck.to_global(candidate)
+			if can_walk(exit_point):
+				hunter.position = exit_point
+				driving = false
+				yaw = truck.rotation.y + PI / 2
+				pitch = 0
+				return
+		hud.toast("Выход заблокирован")
+	elif hunter.position.distance_to(truck.position) <= 3.35:
+		if shop.held != -1:
+			hud.toast("Освободите руки • ПКМ")
+			return
+		driving = true
+		shop.held = -1
+		truck.door.rotation.y = 0
+		yaw = 0
+		pitch = -0.065
+		hud.toast("I зажигание • WASD вождение • Space ручник")
+	else:
+		hud.toast("Подойдите к кабине пикапа")
+
+func start_engine() -> void:
+	if not driving:
+		hud.toast("F • сядьте в кабину")
+	elif ignition:
+		ignition = false
+		hud.toast("Зажигание выключено")
+	elif not shop.assembled():
+		hud.toast("Стартер щёлкнул • проверьте: " + shop.missing())
+	elif fuel < 0.1:
+		hud.toast("В баке нет топлива")
+	elif wear >= 0.97:
+		hud.toast("Двигатель требует ремонта")
+	else:
+		ignition = true
+		truck.hood.rotation.x = 0
+		hud.toast("Мотор завёлся. За первым заказом — на склад перевозок")
+		save_game()
+
+func horn() -> void:
+	var sample := AudioStreamWAV.new()
+	sample.format = AudioStreamWAV.FORMAT_16_BITS
+	sample.mix_rate = 22050
+	var frames := PackedByteArray()
+	frames.resize(11024)
+	for i in 5512:
+		var f := float(i) / float(sample.mix_rate)
+		var gain := minf(i / 180.0, (5512 - i) / 480.0)
+		var wave := sin(TAU * f * 218) * 0.55 + sin(TAU * f * 287) * 0.38
+		frames.encode_s16(i * 2, int(wave * gain * 7600))
+	sample.data = frames
+	var player := AudioStreamPlayer.new()
+	player.stream = sample
+	add_child(player)
+	player.finished.connect(player.queue_free)
+	player.play()
+
+func aim(at: Vector3, reach: float, spread: float) -> float:
+	var offset := at - camera.position
+	var length := offset.length()
+	if length < 0.05 or length > reach:
+		return -1
+	var along := offset.dot(-camera.global_transform.basis.z)
+	var miss := (offset + camera.global_transform.basis.z * along).length()
+	if along < 0.1 or miss > spread:
+		return -1
+	return 1.0 - miss / spread - length * 0.022
+
+func choose_target() -> void:
+	target = ""
+	target_id = -1
+	target_name = ""
+	if driving:
+		return
+	var score := -1.0
+	for i in Workshop.PARTS.size():
+		if shop.bench[i].visible and shop.held == -1:
+			var candidate := aim(shop.bench[i].global_position, 2.75, 0.28)
+			if candidate > score:
+				score = candidate
+				set_target("part", i, "Взять • " + Workshop.PARTS[i][0])
+		if shop.fitted[i].visible and shop.held == -2 and truck.hood.rotation.x > 0.4:
+			var candidate := aim(shop.fitted[i].global_position, 2.8, 0.31)
+			if candidate > score:
+				score = candidate
+				set_target("bolt", i, "%s • болты %d/%d" % [Workshop.PARTS[i][0], shop.bolts[i], Workshop.PARTS[i][2]])
+	for i in 3:
+		if not shop.liquid[i] and shop.held == -1:
+			var candidate := aim(shop.fluids[i].global_position, 2.7, 0.28)
+			if candidate > score:
+				score = candidate
+				set_target("fluid", i, "Взять • " + Workshop.FLUIDS[i])
+	var near_wrench := aim(shop.wrench.global_position, 2.7, 0.28)
+	if shop.held in [-1, -2] and near_wrench > score:
+		score = near_wrench
+		set_target("wrench", -1, "Вернуть ключ" if shop.held == -2 else "Взять гаечный ключ")
+	var hood_point := truck.to_global(Vector3(0, 1.3, -1.67))
+	if shop.held >= 0 or shop.held <= -3:
+		if aim(hood_point, 3.05, 0.91) > -1:
+			set_target("mount", -1, "Установить деталь" if shop.held >= 0 else "Залить жидкость")
+	elif target.is_empty() and not ignition and aim(hood_point, 2.9, 0.60) > -1:
+		set_target("hood", -1, "Капот")
+	if target.is_empty() and aim(truck.to_global(Vector3(-0.95, 1.10, -0.16)), 2.5, 0.37) > -1:
+		set_target("door", -1, "Дверь водителя")
+	if target.is_empty() and aim(truck.to_global(Vector3(0, 1.02, 2.34)), 2.7, 0.57) > -1:
+		set_target("gate", -1, "Задний борт")
+	if target.is_empty() and hunter.position.distance_to(World.DEPOT) < 3.3:
+		set_target("depot", -1, "Доска заказов")
+	if target.is_empty() and hunter.position.distance_to(World.SHOP) < 3.5:
+		set_target("shop", -1, "Запчасти и сервис")
+	if target.is_empty() and hunter.position.distance_to(shop.bench_marker.slide(Vector3.UP)) < 2.05:
+		set_target("upgrade", -1, "Установка тюнинга")
+	if target.is_empty() and job >= 0 and hunter.position.distance_to(World.STOPS[job]) < 4.0:
+		set_target("delivery", -1, "Сдать груз")
+
+func set_target(kind: String, id: int, caption: String) -> void:
+	target = kind
+	target_id = id
+	target_name = caption
+
+func interact() -> void:
+	if driving:
+		if job >= 0 and truck.position.distance_to(World.STOPS[job]) < 8:
+			deliver()
+		return
+	choose_target()
+	match target:
+		"part": hud.toast(shop.take(target_id))
+		"bolt":
+			if not ignition:
+				hud.toast(shop.tighten(target_id))
+		"mount": mount()
+		"wrench":
+			shop.held = -1 if shop.held == -2 else -2
+			hud.toast("В руках • гаечный ключ" if shop.held == -2 else "Ключ на верстаке")
+		"fluid":
+			shop.held = -3 - target_id
+			hud.toast("В руках • " + Workshop.FLUIDS[target_id])
+		"hood": truck.hood.rotation.x = 0 if truck.hood.rotation.x > 0.4 else 1.13
+		"door": truck.door.rotation.y = 0 if truck.door.rotation.y != 0 else -1.05
+		"gate": truck.tailgate.rotation.x = 0 if truck.tailgate.rotation.x != 0 else PI / 2
+		"depot": menu("depot")
+		"shop": menu("shop")
+		"upgrade": menu("upgrade")
+		"delivery": deliver()
+
+func mount() -> void:
+	if ignition or truck.hood.rotation.x < 0.4:
+		hud.toast("Заглушите мотор и откройте капот")
+		return
+	if shop.held >= 0:
+		hud.toast(shop.install())
+	elif shop.held <= -3:
+		var id := -shop.held - 3
+		if id != 2 and shop.fastened() != Workshop.PARTS.size():
+			hud.toast("Затяните все детали перед заправкой")
+			return
+		shop.liquid[id] = true
+		shop.fluids[id].hide()
+		shop.held = -1
+		if id == 2:
+			fuel = 18
+		hud.toast("Заправлено • " + Workshop.FLUIDS[id])
+	save_game()
+
+func secondary() -> void:
+	if driving:
+		return
+	choose_target()
+	if target == "bolt" and not ignition:
+		hud.toast(shop.remove(target_id))
+	elif shop.held != -1:
+		shop.held = -1
+		shop.refresh()
+		hud.toast("Предмет возвращён на верстак")
+
+func accept(index: int) -> bool:
+	if job != -1 or truck.position.distance_to(World.DEPOT) > 13 or not shop.assembled():
+		return false
+	job = index
+	truck.cargo.show()
+	beacon.position = World.STOPS[job]
+	beacon.show()
+	save_game()
+	return true
+
+func deliver() -> bool:
+	if job < 0 or truck.position.distance_to(World.STOPS[job]) > 8 or absf(truck.speed) > 1.0:
+		hud.toast("Остановите пикап с грузом у метки")
+		return false
+	var reward: int = JOBS[job][1]
+	money += reward
+	completed += 1
+	job = -1
+	truck.cargo.hide()
+	beacon.hide()
+	hud.toast("Груз принят • +$%d" % reward)
+	save_game()
+	return true
+
+func purchase(id: int) -> bool:
+	var price: int = Workshop.UPGRADES[id][1]
+	if owned[id] or money < price:
+		return false
+	money -= price
+	owned[id] = true
+	save_game()
+	return true
+
+func fit(id: int) -> bool:
+	if not owned[id] or installed[id] or truck.position.distance_to(World.GARAGE) > 8 or ignition:
+		return false
+	installed[id] = true
+	if id == 5:
+		truck.paint(Color("#4b6955"))
+	save_game()
+	return true
+
+func update_hud() -> void:
+	var position_on_map := truck.position if driving else hunter.position
+	var area := "ОКРУГ СОСНОВЫЙ КРАЙ"
+	for landmark in [[World.GARAGE, "РАЙОННЫЙ ГАРАЖ"], [World.DEPOT, "СКЛАД ПЕРЕВОЗОК"], [World.SHOP, "МАГАЗИН И СЕРВИС"]]:
+		if position_on_map.distance_to(landmark[0]) < 22:
+			area = landmark[1]
+	var surface := "асфальт" if absf(position_on_map.x) < 5 else ("грунт" if absf(position_on_map.z - World.ROAD_Z) < 4 else "обочина")
+	hud.location.text = area
+	hud.details.text = "$%d  /  %s" % [money, "%d км/ч   •   %s" % [int(absf(truck.speed) * 3.6), surface] if driving else "Пешком"]
+	if driving:
+		hud.objective.text = "%s   %0.1f л   %d °C   %d%%" % ["Двигатель работает" if ignition else "I • зажигание", fuel, int(heat), int(100 * (1 - wear))]
+	else:
+		var hand := "Свободные руки"
+		if shop.held == -2:
+			hand = "Гаечный ключ"
+		elif shop.held <= -3:
+			hand = Workshop.FLUIDS[-3 - shop.held]
+		elif shop.held >= 0:
+			hand = Workshop.PARTS[shop.held][0]
+		hud.objective.text = "%s   /   Детали %d/%d" % [hand, shop.fastened(), Workshop.PARTS.size()]
+	hud.prompt.text = "E   " + target_name if not target.is_empty() else ""
+	if driving and job >= 0 and truck.position.distance_to(World.STOPS[job]) < 8:
+		hud.prompt.text = "E   Сдать груз" if absf(truck.speed) <= 1 else "Space   Остановиться у метки"
+	hud.crosshair.visible = not driving
+	hud.navigation.text = ""
+	var destination: Vector3
+	var caption: String
+	if job >= 0:
+		destination = World.STOPS[job]
+		caption = World.STOP_NAMES[job]
+	elif shop.assembled():
+		destination = World.DEPOT
+		caption = "Склад перевозок"
+	else:
+		hud.navigation.text = "Первая сборка  /  " + shop.missing()
+		return
+	var angle := wrapf(atan2(- (destination.x - position_on_map.x), - (destination.z - position_on_map.z)) - camera.rotation.y, -PI, PI)
+	var arrow := "↑" if absf(angle) < 0.26 else ("←" if angle > 0 else "→")
+	hud.navigation.text = "%s   %s   %d м" % [arrow, caption, position_on_map.distance_to(destination)]
+
+func menu(which: String) -> void:
+	var captions := {"main": "Rusty Pickup Simulator", "pause": "Пауза", "confirm": "Начать заново?", "depot": "Доска заказов", "shop": "Запчасти и сервис", "upgrade": "Верстак тюнинга", "map": "Карта округа", "journal": "Журнал", "inventory": "Инвентарь", "settings": "Настройки"}
+	hud.open(which, captions[which])
+	truck.sound(false, 0, 0)
+	match which:
+		"main":
+			hud.paragraph("Соберите мотор в гараже, оживите старый пикап и заработайте на его модернизацию.")
+			if FileAccess.file_exists(save_path):
+				hud.button("Продолжить", func(): if load_game(): begin())
+			hud.button("Новая игра", func(): menu("confirm") if FileAccess.file_exists(save_path) else new_game())
+			hud.button("Настройки", func(): menu("settings"))
+			hud.button("Выход", func(): get_tree().quit())
+		"confirm":
+			hud.paragraph("Новое прохождение заменит текущее сохранение.")
+			hud.button("Начать новую игру", new_game)
+			hud.button("Вернуться", func(): menu("main"))
+		"pause":
+			hud.button("Продолжить", hud.hide_menu)
+			hud.button("Настройки", func(): menu("settings"))
+			hud.button("Эвакуироваться в гараж • бесплатно", recover)
+			hud.button("Сохранить и выйти в главное меню", func(): save_game(); menu("main"))
+			hud.button("Сохранить и закрыть игру", func(): save_game(); get_tree().quit())
+		"settings":
+			hud.button("Коробка передач • " + ("механическая (Q / R)" if manual else "автоматическая"), func(): manual = not manual; menu("settings"))
+			var channel := AudioServer.get_bus_index("Master")
+			hud.button("Звук • " + ("выключен" if AudioServer.is_bus_mute(channel) else "включён"), func(): AudioServer.set_bus_mute(channel, not AudioServer.is_bus_mute(channel)); menu("settings"))
+			hud.button("Дальность видимости • %d м" % int(camera.far), func(): camera.far = 750 if camera.far > 1000 else 1500; menu("settings"))
+			hud.paragraph("WASD — движение · Мышь — обзор · Shift — бег · Ctrl — присесть · Space — прыжок или ручник\nE / ЛКМ — действие · ПКМ — снять деталь или убрать предмет · F — кабина · I — зажигание\nL — фары · H — сигнал · Q / R — передачи · J — журнал · Tab — инвентарь · M — карта")
+			hud.button("Назад", func(): menu("pause" if session else "main"))
+		"depot":
+			hud.paragraph("Подгоните исправный пикап к складу. Груз сразу появится в кузове. У цели остановитесь у метки и нажмите E.")
+			for i in JOBS.size():
+				var name_text := "%s  →  %s     $%d" % [JOBS[i][0], World.STOP_NAMES[i], JOBS[i][1]]
+				hud.button(name_text, func(): if accept(i): hud.hide_menu(); hud.toast("Груз погружен"), job >= 0 or truck.position.distance_to(World.DEPOT) > 13 or not shop.assembled())
+		"shop":
+			hud.paragraph("Баланс $%d. Купленные детали устанавливаются на верстаке в гараже." % money)
+			for i in Workshop.UPGRADES.size():
+				var item: Array = Workshop.UPGRADES[i]
+				var cost := "куплено" if owned[i] else "$%d" % item[1]
+				hud.button("%s   %s   •   %s" % [item[0], cost, item[2]], func(): if purchase(i): menu("shop"), owned[i] or money < item[1])
+			var near := truck.position.distance_to(World.SHOP) < 13
+			hud.button("Бензин • до 24 л за $60", func(): service(false), not near or money < 60 or fuel >= 23.9)
+			hud.button("Ремонт • $90", func(): service(true), not near or money < 90 or wear < 0.01)
+		"upgrade":
+			hud.paragraph("Заглушите мотор и оставьте пикап рядом с гаражом.")
+			for i in Workshop.UPGRADES.size():
+				if owned[i]:
+					hud.button(Workshop.UPGRADES[i][0] + (" • установлено" if installed[i] else " • установить"), func(): if fit(i): menu("upgrade"), installed[i] or ignition or truck.position.distance_to(World.GARAGE) > 8)
+			if not owned.has(true):
+				hud.paragraph("Купленные запчасти появятся здесь.")
+		"journal":
+			hud.paragraph("Доставок выполнено: %d" % completed)
+			if job >= 0:
+				hud.paragraph("%s\nКуда: %s\nНаграда: $%d\nОстановитесь в пределах 8 м от жёлтой метки и нажмите E." % [JOBS[job][0], World.STOP_NAMES[job], JOBS[job][1]])
+			elif shop.assembled():
+				hud.paragraph("Новых заказов нет. Заедьте на склад перевозок и подойдите к доске.")
+			else:
+				hud.paragraph("Первая сборка\nВозьмите деталь с верстака, направьте взгляд под открытый капот и нажмите E. Возьмите гаечный ключ, наведитесь на установленную деталь и нажимайте E до полной затяжки. ПКМ освобождает руки или ослабляет выбранное крепление. После сборки залейте жидкости из канистр.\nСледующий шаг: %s." % shop.missing())
+		"inventory":
+			var lines := PackedStringArray()
+			for i in Workshop.PARTS.size():
+				var requires := PackedStringArray()
+				for id in Workshop.PARTS[i][1]:
+					requires.append(Workshop.PARTS[id][0])
+				var requirement := "   ←   " + ", ".join(requires) if not requires.is_empty() and shop.bolts[i] < 0 else ""
+				lines.append("%02d   %s   %s%s" % [i + 1, Workshop.PARTS[i][0], "на верстаке" if shop.bolts[i] < 0 else "%d/%d" % [shop.bolts[i], Workshop.PARTS[i][2]], requirement])
+			hud.paragraph("\n".join(lines))
+		"map":
+			var map_control := Control.new()
+			map_control.custom_minimum_size = Vector2(940, 390)
+			hud.content.add_child(map_control)
+			map_control.draw.connect(func(): draw_map(map_control))
+	if which not in ["main", "pause", "confirm", "settings"]:
+		hud.button("Закрыть   Esc", hud.hide_menu)
+
+func map_point(pos: Vector3) -> Vector2:
+	return Vector2(400 + pos.x * 0.94, 62 - pos.z * 0.67)
+
+func draw_map(control: Control) -> void:
+	control.draw_rect(Rect2(0, 0, 1000, 390), Color("#29372e"))
+	for x in range(0, 1000, 40):
+		control.draw_line(Vector2(x, 0), Vector2(x, 390), Color("#344439"))
+	for y in range(0, 390, 40):
+		control.draw_line(Vector2(0, y), Vector2(1000, y), Color("#344439"))
+	control.draw_line(map_point(Vector3(0, 0, 75)), map_point(Vector3(0, 0, -485)), Color("#88897e"), 9)
+	control.draw_line(map_point(Vector3(0, 0, -347)), map_point(Vector3(295, 0, -347)), Color("#a89572"), 6)
+	var points := [[World.GARAGE, "Гараж"], [World.DEPOT, "Склад"], [World.SHOP, "Магазин"]]
+	for i in World.STOPS.size():
+		points.append([World.STOPS[i], World.STOP_NAMES[i]])
+	var font := ThemeDB.fallback_font
+	for point in points:
+		var p := map_point(point[0])
+		control.draw_line(p, Vector2(400, p.y), Color("#92826b"), 3)
+		control.draw_circle(p, 5, Color("#f0af68"))
+		control.draw_string(font, p + Vector2(12, 4), point[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#f9e3be"))
+	var p := map_point(truck.position).clamp(Vector2(12, 15), Vector2(979, 375))
+	control.draw_circle(p, 8, Color("#d2764c"), false, 3)
+	p = map_point(hunter.position if not driving else truck.position).clamp(Vector2(12, 15), Vector2(979, 375))
+	control.draw_circle(p, 4, Color("#fff3d4"))
+	control.draw_string(font, Vector2(20, 29), "○ Пикап   • Игрок", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#f9e3be"))
+	control.draw_string(font, Vector2(830, 29), "СЕВЕР ↓", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#f9e3be"))
+
+func service(repair: bool) -> void:
+	if truck.position.distance_to(World.SHOP) >= 13:
+		return
+	if repair and money >= 90:
+		money -= 90
+		wear = 0
+		heat = minf(heat, 74)
+	elif not repair and money >= 60:
+		money -= 60
+		fuel = 24
+	save_game()
+	menu("shop")
+
+func recover() -> void:
+	driving = false
+	ignition = false
+	truck.speed = 0
+	truck.position = World.GARAGE
+	truck.rotation.y = PI / 2
+	truck.hood.rotation.x = 0 if shop.assembled() else 1.13
+	hunter.position = START
+	yaw = PI
+	pitch = -0.12
+	lift = 0
+	jump_speed = 0
+	fuel = maxf(fuel, 2.0) if shop.liquid[2] else fuel
+	if wear >= 0.97:
+		wear = 0.82
+	truck.sound(false, 0, 0)
+	hud.hide_menu()
+	hud.toast("Пикап возвращён в гараж")
+	save_game()
+
+func begin() -> void:
+	session = true
+	hud.hide_menu()
+	update_camera()
+	update_hud()
+
+func new_game() -> void:
+	money = 500
+	fuel = 0
+	wear = 0
+	heat = 20
+	job = -1
+	completed = 0
+	rpm = 750
+	gear = 1
+	clock = 0.19
+	owned.fill(false)
+	installed.fill(false)
+	shop.bolts.fill(-1)
+	shop.liquid.fill(false)
+	shop.held = -1
+	truck.paint(Pickup.PAINT)
+	truck.cargo.hide()
+	truck.door.rotation.y = 0
+	truck.tailgate.rotation.x = 0
+	for lamp in truck.headlights:
+		lamp.hide()
+	beacon.hide()
+	for fluid in shop.fluids:
+		fluid.show()
+	shop.refresh()
+	begin()
+	recover()
+	hud.toast("Подойдите к верстаку. J • инструкции, Tab • список деталей")
+
+func pack(at: Vector3) -> Array:
+	return [at.x, at.y, at.z]
+
+func unpack(data: Array, fallback: Vector3) -> Vector3:
+	if data.size() != 3:
+		return fallback
+	return Vector3(float(data[0]), float(data[1]), float(data[2]))
+
+func save_game() -> void:
+	if not session:
+		return
+	var data := {
+		"version": 1, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
+		"job": job, "completed": completed, "owned": owned, "installed": installed,
+		"bolts": shop.bolts, "liquid": shop.liquid, "held": shop.held,
+		"truck": pack(truck.position), "truck_yaw": truck.rotation.y, "player": pack(hunter.position),
+		"yaw": yaw, "pitch": pitch, "driving": driving, "manual": manual,
+		"hood": truck.hood.rotation.x > 0.4, "clock": clock
+	}
+	var file := FileAccess.open(save_path + ".tmp", FileAccess.WRITE)
+	if file == null:
+		hud.toast("Не удалось записать сохранение")
+		return
+	file.store_string(JSON.stringify(data))
+	file.close()
+	if DirAccess.rename_absolute(save_path + ".tmp", save_path) != OK:
+		hud.toast("Не удалось заменить сохранение")
+
+func load_game() -> bool:
+	var data = JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	if not data is Dictionary or data.get("version") != 1:
+		hud.paragraph("Сохранение не удалось прочитать.")
+		return false
+	money = maxi(0, int(data.get("money", 500)))
+	fuel = clampf(data.get("fuel", 0), 0, 24)
+	wear = clampf(data.get("wear", 0), 0, 1)
+	heat = clampf(data.get("heat", 20), 20, 130)
+	job = clampi(int(data.get("job", -1)), -1, JOBS.size() - 1)
+	completed = maxi(0, int(data.get("completed", 0)))
+	var saved_owned: Array = data.get("owned", [])
+	var saved_installed: Array = data.get("installed", [])
+	var saved_bolts: Array = data.get("bolts", [])
+	var saved_liquid: Array = data.get("liquid", [])
+	for i in owned.size():
+		owned[i] = i < saved_owned.size() and bool(saved_owned[i])
+		installed[i] = owned[i] and i < saved_installed.size() and bool(saved_installed[i])
+	for i in shop.bolts.size():
+		shop.bolts[i] = clampi(int(saved_bolts[i]), -1, Workshop.PARTS[i][2]) if i < saved_bolts.size() else -1
+	for i in 3:
+		shop.liquid[i] = i < saved_liquid.size() and bool(saved_liquid[i])
+		shop.fluids[i].visible = not shop.liquid[i]
+	shop.held = clampi(int(data.get("held", -1)), -5, Workshop.PARTS.size() - 1)
+	shop.refresh()
+	truck.paint(Color("#4b6955") if installed[5] else Pickup.PAINT)
+	truck.position = unpack(data.get("truck", []), World.GARAGE)
+	truck.rotation.y = data.get("truck_yaw", PI / 2)
+	truck.speed = 0
+	truck.hood.rotation.x = 1.13 if data.get("hood", false) else 0
+	hunter.position = unpack(data.get("player", []), START)
+	yaw = data.get("yaw", 0)
+	pitch = data.get("pitch", 0)
+	driving = data.get("driving", false)
+	manual = data.get("manual", false)
+	clock = fposmod(float(data.get("clock", 0.19)), 1.0)
+	world.update_daylight(clock)
+	ignition = false
+	lift = 0
+	jump_speed = 0
+	truck.cargo.visible = job >= 0
+	beacon.visible = job >= 0
+	if job >= 0:
+		beacon.position = World.STOPS[job]
+	return true
