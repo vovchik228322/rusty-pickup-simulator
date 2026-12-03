@@ -44,6 +44,16 @@ func build(world, camera: Camera3D) -> void:
 	world.cylinder(bottle,Vector3.UP*0.07,0.0465,0.0465,0.056,Color("#d3ad69"),16)
 	world.cylinder(bottle,Vector3.UP*0.11,0.046,0.017,0.045,Color("#76482d"),16)
 	world.cylinder(bottle,Vector3.UP*0.154,0.018,0.018,0.05,Color("#794b2e"),16)
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color("#80502f")
+	glass.roughness = 0.18
+	glass.metallic_specular = 0.82
+	for index in [0,2,3]:
+		(bottle.get_child(index) as MeshInstance3D).material_override = glass
+	world.cylinder(bottle, Vector3.UP*0.181, 0.021, 0.021, 0.009, Color("#704829"), 24)
+	world.cylinder(bottle, Vector3.UP*0.186, 0.013, 0.013, 0.002, Color("#291b12"), 24)
+	var brand: Label3D = world.placard(bottle, Vector3(0,0.07,0.049), "БОР", 0.0007)
+	brand.outline_size = 1
 	stream = MeshInstance3D.new()
 	add_child(stream)
 	var water := StandardMaterial3D.new()
@@ -87,8 +97,9 @@ func advance(dt: float, foot: Vector3, yaw: float, relieving: bool) -> void:
 		time_left -= dt
 		if active == "beer":
 			var sip := sin(PI*clampf(1-time_left/2.6,0,1))
-			bottle.position = Vector3(0.23-0.12*sip,-0.25+0.17*sip,-0.52+0.23*sip)
-			bottle.rotation.x = -0.25-1.05*sip
+			bottle.rotation.x = lerpf(0.13, 1.98, sip)
+			var mouth := Vector3(0.19,-0.13,-0.48).lerp(Vector3(0.026,-0.062,-0.084), sip)
+			bottle.position = mouth - bottle.transform.basis * Vector3.UP * 0.186
 		if time_left <= 0:
 			clear_action()
 	stream.visible = relieving and active.is_empty() and bladder > 0.1

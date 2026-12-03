@@ -70,6 +70,7 @@ func _ready() -> void:
 	hud.build()
 	add_child(residents)
 	residents.build(world)
+	world.people = residents.people
 	add_child(life)
 	life.build(world,camera)
 	add_child(radio)
@@ -164,7 +165,7 @@ func _physics_process(dt: float) -> void:
 	else:
 		walk_step(dt)
 	tick_engine(dt)
-	residents.advance(dt)
+	residents.advance(dt, hunter.position, truck, moped)
 	life.advance(dt,hunter.position,yaw,down(KEY_U) and not driving and not riding)
 	clock = fposmod(clock + dt / 1080.0, 1)
 	world.update_daylight(clock)
@@ -685,7 +686,7 @@ func menu(which: String) -> void:
 			hud.paragraph("Мочевой пузырь %d%%   •   Удерживайте U пешком" % int(life.bladder))
 			var available := shop.held == -1 and not driving and not riding and life.active.is_empty()
 			hud.button("Выпить пиво • бутылок %d" % life.beers, func(): use_supply("beer"), life.beers == 0 or not available)
-			hud.button("Выкурить сигарету • осталось %d" % life.cigarettes, func(): use_supply("smoke"), life.cigarettes == 0 or not available)
+			hud.button("Выкурить сигарету • осталось %d" % life.cigarettes, func(): use_supply("smoke"), life.cigarettes == 0 or shop.held != -1 or not life.active.is_empty())
 			for i in 3:
 				hud.paragraph("%s   В пикапе %d%%   /   В канистре %d%%" % [Workshop.FLUIDS[i], roundi(fluid_level(i)), ceili(shop.canisters[i])])
 			var lines := PackedStringArray()
@@ -746,7 +747,7 @@ func buy_supply(beer: bool) -> void:
 	menu("shop")
 
 func use_supply(kind: String) -> void:
-	if driving or riding or shop.held != -1:
+	if shop.held != -1 or (kind == "beer" and (driving or riding)):
 		hud.toast("Выйдите из транспорта и освободите руки (Q)")
 	elif life.consume(kind):
 		hud.hide_menu()

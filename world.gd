@@ -7,6 +7,7 @@ const STOPS := [Vector3(19, 0, -267), Vector3(-19, 0, -450), Vector3(265, 0, -34
 const STOP_NAMES := ["Ферма «Тихая»", "Лесопилка", "Озёрный причал"]
 const ROAD_Z := -347.0
 
+var people: Array[Node3D] = []
 var obstacles: Array[Rect2] = []
 var rng := RandomNumberGenerator.new()
 var materials := {}
@@ -65,6 +66,9 @@ func solid(at: Vector3, size: Vector3, color: Color) -> void:
 func blocked(at: Vector3, radius: float) -> bool:
 	if absf(at.x) > 1480 or absf(at.z) > 1480:
 		return true
+	for person in people:
+		if Vector2(person.position.x-at.x,person.position.z-at.z).length_squared() < pow(radius+0.29,2):
+			return true
 	for rect in obstacles:
 		if rect.grow(radius).has_point(Vector2(at.x, at.z)):
 			return true
@@ -215,6 +219,44 @@ func build() -> void:
 		var angle := TAU * i / 28.0
 		var p := Vector3(cos(angle) * 1240, 0, sin(angle) * 1240)
 		cylinder(self, p, rng.randf_range(115, 245), 5, rng.randf_range(80, 260), Color("#758583"), 6)
+
+	add_grass()
+
+func add_grass() -> void:
+	var blade := SurfaceTool.new()
+	blade.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 12:
+		var root := Vector3(rng.randf_range(-0.3,0.3),0,rng.randf_range(-0.3,0.3))
+		var edge := Vector3.RIGHT.rotated(Vector3.UP,rng.randf()*TAU)*0.036
+		for point in [root-edge,root+edge,root+Vector3(rng.randf_range(-0.1,0.1),rng.randf_range(0.18,0.4),0)]:
+			blade.set_color(Color("#a6a458") if point.y>0 else Color("#526636"))
+			blade.set_normal(Vector3.UP)
+			blade.add_vertex(point)
+	var grass := StandardMaterial3D.new()
+	grass.vertex_color_use_as_albedo = true
+	grass.cull_mode = BaseMaterial3D.CULL_DISABLED
+	blade.set_material(grass)
+	var tuft := blade.commit()
+	for z in range(-480,65,20):
+		var batch := MultiMesh.new()
+		batch.transform_format = MultiMesh.TRANSFORM_3D
+		batch.mesh = tuft
+		batch.instance_count = 180
+		var used := 0
+		for i in 180:
+			var p := Vector3(rng.randf_range(6.6,64)*(1 if i%2 else -1),-0.045,z+rng.randf()*20)
+			var clear := absf(p.z-ROAD_Z)>5
+			for site in [GARAGE,DEPOT,SHOP]+STOPS:
+				if absf(p.z-site.z)<10 and absf(p.x)<absf(site.x)+8:
+					clear = false
+			if clear and not blocked(p,0.4):
+				batch.set_instance_transform(used,Transform3D(Basis(Vector3.UP,rng.randf()*TAU),p))
+				used += 1
+		batch.visible_instance_count = used
+		var patch := MultiMeshInstance3D.new()
+		patch.multimesh = batch
+		patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(patch)
 
 func update_daylight(clock: float) -> void:
 	var daylight := clampf(0.52 + sin(clock * TAU) * 0.68, 0.08, 1)

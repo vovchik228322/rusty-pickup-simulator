@@ -26,6 +26,10 @@ void fragment() {
 	ALBEDO = mix(paint.rgb * (0.73 + grain.g * 0.47), corrosion.rgb * (0.5 + grain.g * 0.80), rust);
 	ALBEDO = mix(ALBEDO, vec3(0.29,0.24,0.18), primer*0.52);
 	ALBEDO = mix(ALBEDO, vec3(0.35, 0.32, 0.27), bare * 0.45);
-	ROUGHNESS = mix(0.54 + 0.16 * grain.g, 0.95, rust);
+	float streak = texture(patina, sample_position * vec2(5.5, 0.35)).r;
+	ALBEDO *= 1.0 - 0.14 * smoothstep(0.49,0.75,streak) * (1.0-axis.y);
+	float polish = smoothstep(0.24,0.78,grain.g);
+	SPECULAR = mix(0.72,0.23,rust);
+	ROUGHNESS = mix(0.32 + 0.24 * polish, 0.95, rust);
 	METALLIC = mix(0.26, 0.02, rust);
 }

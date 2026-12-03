@@ -21,7 +21,12 @@ func build(map) -> void:
 	add_child(frame)
 	var tank: MeshInstance3D = world.box(frame, Vector3(0, 0.76, -0.12), Vector3(0.26, 0.24, 0.52), BODY)
 	tank.material_override = world.surfaces.paint(BODY)
-	world.box(frame, Vector3(0, 0.90, 0.35), Vector3(0.33, 0.105, 0.48), DARK)
+	for side in [-1,1]:
+		world.box(frame,Vector3(0.132*side,0.78,-0.12),Vector3(0.006,0.024,0.41),Color("#e9d8a1"))
+		world.placard(frame,Vector3(side*0.136,0.738,-0.10),"СОСНА  50",0.00074,side*PI/2)
+	for rib in 6:
+		world.box(frame,Vector3(0,0.957,0.18+rib*0.064),Vector3(0.285,0.012,0.014),Color("#765842"))
+	world.box(frame, Vector3(0, 0.90, 0.35), Vector3(0.33, 0.105, 0.48), Color("#5e493a"))
 	world.box(frame, Vector3(0, 0.47, 0.05), Vector3(0.31, 0.29, 0.41), CHROME)
 	world.box(frame, Vector3(0, 0.55, 0.31), Vector3(0.13, 0.12, 0.7), DARK)
 	world.box(frame, Vector3(0, 0.79, 0.72), Vector3(0.26, 0.10, 0.38), BODY)

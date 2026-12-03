@@ -57,6 +57,9 @@ func build(map) -> void:
 	panel(tailgate, Vector3(0, 0.19, 0), Vector3(1.82, 0.48, 0.14))
 	world.box(tailgate, Vector3(0, 0.39, 0.074), Vector3(1.81, 0.055, 0.018), Color("#e4d8b2"))
 	world.box(tailgate, Vector3(0, 0.26, 0.09), Vector3(0.24, 0.055, 0.036), DARK)
+	world.placard(tailgate,Vector3(0,0.13,0.082),"С О С Н А",0.002)
+	for side in [-1,1]:
+		world.box(body,Vector3(side*0.971,1.225,1.47),Vector3(0.009,0.014,1.54),Color("#d6b471"))
 	for z in [-2.4, 2.4]:
 		world.box(body, Vector3(0, 0.61, z), Vector3(1.96, 0.2, 0.16), STEEL)
 	world.box(body, Vector3(0, 0.98, -2.27), Vector3(1.79, 0.48, 0.16), DARK)
