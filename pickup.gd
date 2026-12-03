@@ -1,5 +1,6 @@
 extends Node3D
 
+const Shape := preload("res://vehicle_shape.gd")
 const START := Vector3(19, 0, 10)
 const PAINT := Color("#974e35")
 const DARK := Color("#272c2a")
@@ -27,21 +28,29 @@ func build(map) -> void:
 	rotation.y = PI / 2
 	var body := Node3D.new()
 	add_child(body)
-	panel(body, Vector3(0, 0.66, 0.75), Vector3(1.84, 0.45, 3.22))
+	panel(body, Vector3(0, 0.66, 0.75), Vector3(1.45, 0.32, 3.22))
 	for x_rail in [-0.59, 0.59]:
 		world.box(body,Vector3(x_rail,0.57,-1.62),Vector3(0.14,0.18,1.52),DARK)
 	world.box(body,Vector3(0,0.62,-1.52),Vector3(1.32,0.16,0.18),DARK)
-	panel(body, Vector3(0, 0.89, 0.88), Vector3(1.87, 0.45, 2.15))
-	world.box(body, Vector3(0, 1.99, -0.05), Vector3(1.92, 0.12, 1.55), Color("#e4d8b2"))
+	panel(body, Vector3(0, 0.83, 0.88), Vector3(1.65, 0.15, 2.15))
+	Shape.shell(body,[Vector4(-0.87,1.974,1.72,0.045),Vector4(-0.79,1.99,1.90,0.10),Vector4(-0.64,2.01,1.93,0.12),Vector4(0.56,2.01,1.93,0.12),Vector4(0.69,1.99,1.89,0.10),Vector4(0.74,1.976,1.78,0.04)],0.36,world.material(Color("#e4d8b2")))
 	panel(body, Vector3(0, 1.03, 0.68), Vector3(1.84, 0.75, 0.12))
 	for slat in range(-4, 5):
-		world.box(body, Vector3(slat * 0.16, 1.128, 1.52), Vector3(0.055, 0.036, 1.49), PAINT)
+		world.box(body, Vector3(slat * 0.16, 0.915, 1.52), Vector3(0.055, 0.036, 1.49), PAINT)
 	for x in [-0.88, 0.88]:
 		for z in [-0.8, 0.69]:
 			panel(body, Vector3(x, 1.57, z), Vector3(0.12, 0.82, 0.12))
 		world.box(body, Vector3(x, 1.29, 1.47), Vector3(0.19, 0.06, 1.61), Color("#e4d8b2"))
-		panel(body, Vector3(x, 1.02, 1.47), Vector3(0.18, 0.58, 1.6))
-		panel(body, Vector3(x, 0.98, -1.55), Vector3(0.17, 0.49, 1.52))
+		for axle in [-1.52,1.46]:
+			var sections := []
+			for j in 41:
+				var dz := lerpf(-0.80,0.80,j/40.0)
+				var low := maxf(0.62,0.44+sqrt(maxf(0,0.49*0.49-dz*dz)))
+				var top := 1.28-0.045*pow(absf(dz)/0.80,4)
+				sections.append(Vector4(axle+dz,(low+top)/2,0.23,top-low))
+			var wing := Shape.shell(body,sections,0.32,world.surfaces.paint(PAINT))
+			wing.position.x = x
+			paintwork.append(wing)
 		world.box(body, Vector3(x * 1.22, 1.53, -0.59), Vector3(0.23, 0.16, 0.13), STEEL)
 	door = pivot(Vector3(-0.88, 0.9, -0.75))
 	panel(door, Vector3(0, 0.04, 0.68), Vector3(0.12, 0.53, 1.4))
@@ -51,7 +60,7 @@ func build(map) -> void:
 	for side in [-1,1]:
 		world.box(body,Vector3(side*0.70,0.84,-1.62),Vector3(0.22,0.14,1.08),DARK)
 	hood = pivot(Vector3(0, 1.25, -0.83))
-	panel(hood, Vector3(0, 0, -0.75), Vector3(1.85, 0.12, 1.5))
+	paintwork.append(Shape.shell(hood,[Vector4(-1.52,-0.02,1.67,0.065),Vector4(-1.47,0,1.81,0.12),Vector4(-1.32,0.01,1.85,0.14),Vector4(-0.14,0.024,1.83,0.15),Vector4(0,0.014,1.78,0.105)],0.4,world.surfaces.paint(PAINT)))
 	hood.rotation.x = 1.13
 	tailgate = pivot(Vector3(0, 0.83, 2.32))
 	panel(tailgate, Vector3(0, 0.19, 0), Vector3(1.82, 0.48, 0.14))
@@ -81,11 +90,14 @@ func build(map) -> void:
 		for z in [-1.52, 1.46]:
 			var hub := pivot(Vector3(x, 0.44, z))
 			var tire := pivot(Vector3.ZERO, hub)
-			var rubber: MeshInstance3D = world.cylinder(tire, Vector3.ZERO, 0.43, 0.43, 0.3, DARK, 16)
-			rubber.rotation.z = PI / 2
-			var rim: MeshInstance3D = world.cylinder(tire, Vector3(signf(x) * 0.156, 0, 0), 0.24, 0.24, 0.028, STEEL, 12)
-			rim.rotation.z = PI / 2
-			world.box(tire, Vector3(signf(x) * 0.18, 0.08, 0), Vector3(0.028, 0.19, 0.047), DARK)
+			Shape.hoop(tire,0.235,0.43,0.26,world.material(DARK))
+			var rim: MeshInstance3D = world.cylinder(tire,Vector3.ZERO,0.26,0.26,0.20,Color("#d6cdb1"),32)
+			rim.rotation.z = PI/2
+			var cap: MeshInstance3D = world.cylinder(tire,Vector3(signf(x)*0.112,0,0),0.103,0.09,0.044,STEEL,24)
+			cap.rotation.z = PI/2
+			for lug in 8:
+				var a := TAU*lug/8
+				world.cylinder(tire,Vector3(signf(x)*0.104,cos(a)*0.188,sin(a)*0.188),0.032,0.032,0.011,DARK,12).rotation.z = PI/2
 			wheels.append(tire)
 			if z < 0:
 				front_wheels.append(hub)

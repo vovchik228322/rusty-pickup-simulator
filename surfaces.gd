@@ -31,6 +31,7 @@ func paint(color: Color) -> ShaderMaterial:
 		var result := ShaderMaterial.new()
 		result.shader = PAINT_SHADER
 		result.set_shader_parameter("paint", color)
+		result.set_shader_parameter("wear", 0.35 if color.g > color.r else 1.0)
 		result.set_shader_parameter("patina", tile("paint"))
 		paints[color] = result
 	return paints[color]
@@ -55,8 +56,8 @@ func decorate(mat: StandardMaterial3D, color: Color) -> void:
 	mat.uv1_scale = Vector3.ONE * scale
 	mat.roughness = 0.88
 	if kind == "steel":
-		mat.metallic = 0.45
-		mat.roughness = 0.56
+		mat.metallic = 0.76
+		mat.roughness = 0.36
 
 func tile(kind: String) -> ImageTexture:
 	if textures.has(kind):

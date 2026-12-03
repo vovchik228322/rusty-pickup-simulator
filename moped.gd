@@ -1,5 +1,6 @@
 extends Node3D
 
+const Shape := preload("res://vehicle_shape.gd")
 const START := Vector3(11, 0, 14.0)
 const BODY := Color("#397572")
 const RUBBER := Color("#272c2a")
@@ -19,14 +20,14 @@ var motor := preload("res://motor_audio.gd").new()
 func build(map) -> void:
 	world = map
 	add_child(frame)
-	var tank: MeshInstance3D = world.box(frame, Vector3(0, 0.76, -0.12), Vector3(0.26, 0.24, 0.52), BODY)
-	tank.material_override = world.surfaces.paint(BODY)
+	Shape.shell(frame,[Vector4(-0.43,0.76,0.05,0.10),Vector4(-0.37,0.78,0.23,0.22),Vector4(-0.27,0.79,0.32,0.27),Vector4(-0.05,0.77,0.32,0.24),Vector4(0.13,0.75,0.18,0.17),Vector4(0.18,0.74,0.05,0.09)],0.8,world.surfaces.paint(BODY))
+	world.cylinder(frame,Vector3(0,0.926,-0.23),0.032,0.032,0.016,CHROME,24)
 	for side in [-1,1]:
 		world.box(frame,Vector3(0.132*side,0.78,-0.12),Vector3(0.006,0.024,0.41),Color("#e9d8a1"))
 		world.placard(frame,Vector3(side*0.136,0.738,-0.10),"СОСНА  50",0.00074,side*PI/2)
 	for rib in 6:
 		world.box(frame,Vector3(0,0.957,0.18+rib*0.064),Vector3(0.285,0.012,0.014),Color("#765842"))
-	world.box(frame, Vector3(0, 0.90, 0.35), Vector3(0.33, 0.105, 0.48), Color("#5e493a"))
+	Shape.shell(frame,[Vector4(0.08,0.90,0.10,0.045),Vector4(0.16,0.91,0.22,0.09),Vector4(0.40,0.915,0.32,0.11),Vector4(0.55,0.91,0.30,0.10),Vector4(0.60,0.90,0.18,0.06)],0.55,world.material(Color("#5e493a")))
 	world.box(frame, Vector3(0, 0.47, 0.05), Vector3(0.31, 0.29, 0.41), CHROME)
 	world.box(frame, Vector3(0, 0.55, 0.31), Vector3(0.13, 0.12, 0.7), DARK)
 	world.box(frame, Vector3(0, 0.79, 0.72), Vector3(0.26, 0.10, 0.38), BODY)
@@ -42,8 +43,16 @@ func build(map) -> void:
 	world.box(fork, Vector3(0, 0.94, 0.10), Vector3(0.63, 0.043, 0.087), CHROME)
 	for x in [-0.29, 0.29]:
 		world.box(fork, Vector3(x, 0.94, 0.10), Vector3(0.14, 0.063, 0.092), RUBBER)
-	world.box(fork, Vector3(0, 0.83, -0.083), Vector3(0.24, 0.16, 0.13), Color("#ead69d"))
-	world.box(fork, Vector3(0, 0.57, -0.02), Vector3(0.16, 0.064, 0.40), BODY)
+	var lamp: MeshInstance3D = world.cylinder(fork,Vector3(0,0.88,-0.065),0.112,0.13,0.16,BODY,32)
+	lamp.rotation.x = PI/2
+	var lens: MeshInstance3D = world.cylinder(fork,Vector3(0,0.88,-0.153),0.115,0.115,0.022,Color("#eee1b6"),32)
+	lens.rotation.x = PI/2
+	for side in [-1,1]:
+		var mirror: MeshInstance3D = world.cylinder(fork,Vector3(side*0.29,1.22,0.06),0.066,0.066,0.022,CHROME,24)
+		mirror.rotation.x = PI/2
+		world.cylinder(fork,Vector3(side*0.29,1.08,0.06),0.008,0.008,0.25,CHROME,8)
+	mudguard(fork,0.0)
+	mudguard(frame,0.67)
 	make_wheel(wheel_front, fork, Vector3(0, 0.28, 0))
 	make_wheel(wheel_rear, frame, Vector3(0, 0.28, 0.67))
 	beam.position = Vector3(0, 0.82, -0.16)
@@ -67,14 +76,23 @@ func bar(from: Vector3, to: Vector3, radius: float, color: Color) -> void:
 func make_wheel(wheel: Node3D, parent: Node3D, at: Vector3) -> void:
 	wheel.position = at
 	parent.add_child(wheel)
-	var tire: MeshInstance3D = world.cylinder(wheel, Vector3.ZERO, 0.28, 0.28, 0.116, RUBBER, 20)
-	tire.rotation.z = PI / 2
-	for x in [-0.06, 0.06]:
-		var hub: MeshInstance3D = world.cylinder(wheel, Vector3(x, 0, 0), 0.21, 0.21, 0.014, CHROME, 14)
-		hub.rotation.z = PI / 2
-		for i in 8:
-			var spoke: MeshInstance3D = world.box(wheel, Vector3(x * 1.16, 0, 0), Vector3(0.014, 0.021, 0.37), DARK)
-			spoke.rotation.x = TAU * i / 8.0
+	Shape.hoop(wheel,0.203,0.28,0.092,world.material(RUBBER))
+	Shape.hoop(wheel,0.192,0.21,0.045,world.material(CHROME))
+	world.cylinder(wheel,Vector3.ZERO,0.055,0.055,0.09,CHROME,24).rotation.z = PI/2
+	for i in 32:
+		var a := TAU*i/32
+		var b := a + (0.32 if i%2 else -0.32)
+		var start := Vector3(0.038 if i%2 else -0.038,cos(b)*0.051,sin(b)*0.051)
+		var end := Vector3(0,cos(a)*0.2,sin(a)*0.2)
+		var spoke: MeshInstance3D = world.cylinder(wheel,(end+start)/2,0.003,0.003,end.distance_to(start),CHROME,6)
+		spoke.quaternion = Quaternion(Vector3.UP,(end-start).normalized())
+
+func mudguard(parent: Node3D, z: float) -> void:
+	var sections := []
+	for i in 25:
+		var a := lerpf(-1.18,1.30,i/24.0)
+		sections.append(Vector4(z+sin(a)*0.319,0.28+cos(a)*0.319,0.133,0.021))
+	Shape.shell(parent,sections,0.65,world.material(Color("#e1d5b3")))
 
 func reset() -> void:
 	position = START
