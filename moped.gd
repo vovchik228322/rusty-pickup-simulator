@@ -16,6 +16,9 @@ func build(map) -> void:
 	world = map
 	frame = preload("res://assets/vehicles/volna.glb").instantiate()
 	add_child(frame)
+	for child in frame.get_children():
+		if child is MeshInstance3D:
+			child.create_trimesh_collision()
 	fork = frame.get_node("Fork")
 	wheel_front = frame.get_node("Front")
 	wheel_rear = frame.get_node("Rear")

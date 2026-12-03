@@ -2,6 +2,7 @@ shader_type spatial;
 
 uniform vec4 paint : source_color = vec4(0.55, 0.26, 0.16, 1.0);
 uniform vec4 corrosion : source_color = vec4(0.32, 0.15, 0.08, 1.0);
+uniform float rust_remaining = 1.0;
 uniform float wear = 1.0;
 uniform sampler2D patina : repeat_enable, filter_linear_mipmap;
 varying vec3 surface_position;
@@ -22,8 +23,8 @@ void fragment() {
 	float seam = exp(-min(uv_edge.x,uv_edge.y)*32.0);
 	float damage = grain.r * 0.42 + stain * 0.60 + seam * 0.125 + (grain.g - 0.5) * 0.05;
 	damage += (1.0-wear)*-0.18;
-	float rust = smoothstep(0.59, 0.72, damage + seam * 0.06);
-	float primer = smoothstep(0.53,0.63,damage) * (1.0-rust);
+	float rust = smoothstep(0.59, 0.72, damage + seam * 0.06 - (1.0-rust_remaining)*0.20) * rust_remaining;
+	float primer = smoothstep(0.53,0.63,damage) * (1.0-rust) * rust_remaining;
 	float bare = smoothstep(0.81, 0.93, grain.b) * (1.0 - rust);
 	ALBEDO = mix(paint.rgb * (0.73 + grain.g * 0.47), corrosion.rgb * (0.5 + grain.g * 0.80), rust);
 	ALBEDO = mix(ALBEDO, vec3(0.29,0.24,0.18), primer*0.52);

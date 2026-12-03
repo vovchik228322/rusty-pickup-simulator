@@ -3,6 +3,8 @@ extends Node3D
 const GARAGE := Vector3(19, 0, 10)
 const DEPOT := Vector3(19, 0, -49)
 const SHOP := Vector3(-19, 0, -122)
+const GAS := Vector3(17, 0, -192)
+const GAS_PRICE := 3
 const STOPS := [Vector3(19, 0, -267), Vector3(-19, 0, -450), Vector3(265, 0, -347)]
 const STOP_NAMES := ["Ферма «Тихая»", "Лесопилка", "Озёрный причал"]
 const ROAD_Z := -347.0
@@ -24,7 +26,18 @@ func box(parent: Node3D, at: Vector3, size: Vector3, color: Color) -> MeshInstan
 	model.material_override = material(color)
 	model.position = at
 	parent.add_child(model)
+	if parent == self:
+		var collision := BoxShape3D.new()
+		collision.size = size
+		add_surface_collision(model, collision)
 	return model
+
+func add_surface_collision(model: MeshInstance3D, shape: Shape3D) -> void:
+	var body := StaticBody3D.new()
+	var collision := CollisionShape3D.new()
+	collision.shape = shape
+	body.add_child(collision)
+	model.add_child(body)
 
 func material(color: Color) -> StandardMaterial3D:
 	if not materials.has(color):
@@ -81,6 +94,49 @@ func building(at: Vector3, name_text: String, color: Color) -> void:
 	for x in [-4, 4]:
 		box(self, at + Vector3(x, 2.04, 4.54), Vector3(2.5, 1.3, 0.12), Color("#a3cacf"))
 	placard(self, at + Vector3(0, 3.25, 4.61), name_text, 0.019)
+
+func gas_station() -> void:
+	var teal := Color("#21675d")
+	var cream := Color("#eadbb7")
+	var red := Color("#bc4c35")
+	box(self, GAS + Vector3(-2, -0.035, 0), Vector3(21, 0.1, 21), Color("#797873"))
+	for x in [-4.3,4.3]:
+		box(self, GAS + Vector3(x,0.023,0), Vector3(0.08,0.014,8.5), cream)
+		box(self, GAS + Vector3(x*0.65,4.42,0), Vector3(0.16,0.04,3.8), Color("#fff3c9"))
+	solid(GAS + Vector3(9,1.35,-4), Vector3(5,2.7,4.6), cream)
+	box(self, GAS + Vector3(9,2.78,-4), Vector3(5.4,0.20,5), teal)
+	box(self, GAS + Vector3(6.48,1.54,-4.65), Vector3(0.04,0.95,2.3), Color("#426166"))
+	box(self, GAS + Vector3(6.38,1.01,-4.65), Vector3(0.36,0.09,2.5), red)
+	placard(self, GAS + Vector3(6.46,2.29,-4.65), "КАССА", 0.006, -PI/2)
+	for z in [-3.6, 3.6]:
+		solid(GAS + Vector3(0, 2.3, z), Vector3(0.26, 4.6, 0.26), teal)
+		box(self, GAS + Vector3(0, 0.35, z), Vector3(0.35, 0.7, 0.35), cream)
+	box(self, GAS + Vector3(0, 4.6, 0), Vector3(10, 0.32, 11), cream)
+	box(self, GAS + Vector3(0, 4.86, 0), Vector3(10.12, 0.22, 11.12), teal)
+	for z in [-1, 1]:
+		placard(self, GAS + Vector3(0, 4.63, z * 5.57), "СЕВЕР   /   ТОПЛИВО", 0.008, PI if z < 0 else 0.0)
+	solid(GAS + Vector3(0, 0.09, 0), Vector3(1.45, 0.18, 5), Color("#afa893"))
+	solid(GAS + Vector3(0, 0.72, 0), Vector3(0.68, 1.1, 0.92), red)
+	solid(GAS + Vector3(0, 1.64, 0), Vector3(0.73, 0.84, 1.04), cream)
+	for side in [-1, 1]:
+		box(self, GAS + Vector3(side * 0.38, 1.68, 0), Vector3(0.025, 0.45, 0.83), Color("#253a37"))
+		placard(self, GAS + Vector3(side * 0.405, 1.7, 0), "АИ–92\n$%d / л" % GAS_PRICE, 0.0044, side * PI / 2)
+	var hose := [Vector3(0,1.71,0.51), Vector3(0,1.28,0.76), Vector3(0,0.52,0.86), Vector3(0,0.41,0.7), Vector3(0.26,0.53,0.59), Vector3(0.3,1.20,0.51)]
+	for i in range(1, hose.size()):
+		var end: Vector3 = hose[i]
+		var start: Vector3 = hose[i-1]
+		var rubber := cylinder(self, GAS + (start + end)/2, 0.027, 0.027, start.distance_to(end), Color("#282b29"))
+		rubber.quaternion = Quaternion(Vector3.UP, (end-start).normalized())
+	box(self, GAS + Vector3(0.3,1.29,0.52), Vector3(0.11,0.24,0.075), teal)
+	solid(GAS + Vector3(-9, 1.7, 8), Vector3(0.22, 3.4, 0.22), teal)
+	box(self, GAS + Vector3(-9, 3.25, 8), Vector3(2.5, 1.45, 0.30), teal)
+	for side in [-1, 1]:
+		placard(self, GAS + Vector3(-9, 3.25, 8 + side * 0.17), "АЗС  СЕВЕР\nАИ–92   $%d" % GAS_PRICE, 0.009, PI if side < 0 else 0.0)
+	var lamp := OmniLight3D.new()
+	lamp.position = GAS + Vector3(0,4.35,0)
+	lamp.light_color = Color("#ffedce")
+	lamp.omni_range = 9
+	add_child(lamp)
 
 func build() -> void:
 	rng.seed = 478
@@ -151,6 +207,7 @@ func build() -> void:
 		box(self, GARAGE + Vector3(x * 1.35, 0.026, 0.10), Vector3(0.06, 0.008, 5.65), Color("#b3a583"))
 	for i in 5:
 		box(self, GARAGE + Vector3(3.55 + (i % 3) * 0.65, 0.25 + (i / 3) * 0.45, -5.84), Vector3(0.6, 0.49, 0.58), Color("#9b7a56").darkened((i % 3) * 0.08))
+	gas_station()
 	building(DEPOT + Vector3(0, 0, -8), "ПЕРЕВОЗКИ", Color("#ba9d6f"))
 	building(SHOP + Vector3(0, 0, -8), "ЗАПЧАСТИ  /  СЕРВИС", Color("#618284"))
 	for i in STOPS.size():
@@ -211,7 +268,11 @@ func build() -> void:
 		if absf(p.x) < (23 if forest_edge else 105) or absf(p.z - ROAD_Z) < 21 or (p.x > 245 and p.x < 455 and p.z > -490 and p.z < -340):
 			continue
 		var tall := rng.randf_range(4, 9)
-		cylinder(trees, p + Vector3(0, tall * 0.28, 0), 0.24, 0.17, tall * 0.56, Color("#604c3a"), 6)
+		var trunk := cylinder(trees, p + Vector3(0, tall * 0.28, 0), 0.24, 0.17, tall * 0.56, Color("#604c3a"), 6)
+		var trunk_shape := CylinderShape3D.new()
+		trunk_shape.radius = 0.22
+		trunk_shape.height = tall * 0.56
+		add_surface_collision(trunk, trunk_shape)
 		for j in 3:
 			cylinder(trees, p + Vector3(0, tall * (0.50 + j * 0.17), 0), tall * (0.26 - j * 0.045), 0.06, tall * 0.45, Color("#405e48").lightened(j * 0.055), 6)
 		obstacles.append(Rect2(p.x - 0.24, p.z - 0.24, 0.48, 0.48))
@@ -246,7 +307,7 @@ func add_grass() -> void:
 		for i in 180:
 			var p := Vector3(rng.randf_range(6.6,64)*(1 if i%2 else -1),-0.045,z+rng.randf()*20)
 			var clear := absf(p.z-ROAD_Z)>5
-			for site in [GARAGE,DEPOT,SHOP]+STOPS:
+			for site in [GARAGE,DEPOT,SHOP,GAS]+STOPS:
 				if absf(p.z-site.z)<10 and absf(p.x)<absf(site.x)+8:
 					clear = false
 			if clear and not blocked(p,0.4):

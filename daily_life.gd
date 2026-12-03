@@ -9,7 +9,8 @@ var cigarette: Node3D
 var bottle: Node3D
 var smoke: CPUParticles3D
 var stream: MeshInstance3D
-var elapsed := 0.0
+var splash := CPUParticles3D.new()
+var arc_end := -1.0
 
 func build(world, camera: Camera3D) -> void:
 	cigarette = Node3D.new()
@@ -62,6 +63,24 @@ func build(world, camera: Camera3D) -> void:
 	water.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	water.albedo_color = Color(0.86,0.78,0.36,0.58)
 	stream.material_override = water
+	var drop := SphereMesh.new()
+	drop.radius = 0.013
+	drop.height = 0.032
+	drop.radial_segments = 5
+	drop.rings = 2
+	drop.material = water
+	splash.mesh = drop
+	splash.amount = 32
+	splash.lifetime = 0.31
+	splash.local_coords = false
+	splash.initial_velocity_min = 0.55
+	splash.initial_velocity_max = 1.65
+	splash.spread = 58
+	splash.gravity = Vector3.DOWN * 7
+	splash.scale_amount_min = 0.55
+	splash.scale_amount_max = 1.35
+	splash.emitting = false
+	add_child(splash)
 	clear_action()
 
 func clear_action() -> void:
@@ -71,6 +90,7 @@ func clear_action() -> void:
 	bottle.hide()
 	smoke.emitting = false
 	stream.hide()
+	splash.emitting = false
 
 func consume(kind: String) -> bool:
 	if not active.is_empty():
@@ -91,7 +111,6 @@ func consume(kind: String) -> bool:
 	return true
 
 func advance(dt: float, foot: Vector3, yaw: float, relieving: bool) -> void:
-	elapsed += dt
 	bladder = minf(100,bladder+dt*0.016)
 	if time_left > 0:
 		time_left -= dt
@@ -107,19 +126,51 @@ func advance(dt: float, foot: Vector3, yaw: float, relieving: bool) -> void:
 		bladder = maxf(0, bladder-14*dt)
 		stream.position = foot + Vector3.UP*0.90
 		stream.rotation.y = yaw
-		if not stream.mesh:
-			var arc := ImmediateMesh.new()
-			arc.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-			for i in 14:
-				var a := float(i)/14
-				var b := float(i+1)/14
-				for j in 5:
-					var pts := [arc_point(a,j),arc_point(b,j),arc_point(a,j+1),arc_point(a,j+1),arc_point(b,j),arc_point(b,j+1)]
-					for v in pts:
-						arc.surface_add_vertex(v)
-			arc.surface_end()
-			stream.mesh = arc
+		update_impact()
+	else:
+		splash.emitting = false
+
+func arc_center(t: float) -> Vector3:
+	return Vector3(0, 0.15*t - 1.04*t*t, -0.07 - 1.49*t)
+
+func update_impact() -> void:
+	var space := get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.new()
+	query.hit_from_inside = true
+	query.hit_back_faces = true
+	var extent := 1.8
+	var impact := false
+	for i in 18:
+		var t := i * 0.1
+		query.from = stream.to_global(arc_center(t))
+		query.to = stream.to_global(arc_center(t + 0.1))
+		var hit := space.intersect_ray(query)
+		if hit.is_empty():
+			continue
+		var point: Vector3 = hit.position
+		var normal: Vector3 = hit.normal
+		if normal.is_zero_approx():
+			normal = (query.from - query.to).normalized()
+		extent = t + 0.1 * query.from.distance_to(point) / query.from.distance_to(query.to)
+		splash.global_position = point + normal * 0.018
+		splash.direction = (normal + Vector3.UP * 0.55).normalized()
+		impact = true
+		break
+	splash.emitting = impact
+	if absf(extent - arc_end) < 0.002:
+		return
+	arc_end = extent
+	var arc := ImmediateMesh.new()
+	arc.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 14:
+		var a := extent*i/14.0
+		var b := extent*(i+1)/14.0
+		for j in 5:
+			for vertex in [arc_point(a,j),arc_point(b,j),arc_point(a,j+1),arc_point(a,j+1),arc_point(b,j),arc_point(b,j+1)]:
+				arc.surface_add_vertex(vertex)
+	arc.surface_end()
+	stream.mesh = arc
 
 func arc_point(t: float, side: int) -> Vector3:
 	var a := TAU*side/5.0
-	return Vector3(cos(a)*0.009,0.15*t-1.04*t*t+sin(a)*0.009,-0.38-1.18*t)
+	return arc_center(t) + Vector3(cos(a), sin(a), 0)*0.009

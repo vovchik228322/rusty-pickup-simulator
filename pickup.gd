@@ -17,7 +17,10 @@ var front_wheels: Array[Node3D] = []
 var dash: Label3D
 var headlights: Array[SpotLight3D] = []
 var brake_lights: Array[MeshInstance3D] = []
+const PANELS := {"Body": "Кузов", "Hood": "Капот", "DriverDoor": "Дверь", "Tailgate": "Задний борт"}
+var rust := {}
 var paint_surfaces: Dictionary = {}
+var paint_faces: Dictionary = {}
 var steering_wheel: Node3D
 var speed_hand: Node3D
 var tach_hand: Node3D
@@ -39,12 +42,21 @@ func build(map) -> void:
 	brake_lights.append(model.get_node("StopLenses"))
 	for child in model.get_children():
 		if child is MeshInstance3D:
+			child.create_trimesh_collision()
+			var first_face := 0
 			for surface in child.mesh.get_surface_count():
+				var count: int = child.mesh.surface_get_array_index_len(surface)
+				if count == 0:
+					count = child.mesh.surface_get_array_len(surface)
+				var end_face := first_face + count / 3
 				var original: Material = child.mesh.surface_get_material(surface)
 				if original and original.resource_name == "Truck enamel":
 					if not paint_surfaces.has(child):
 						paint_surfaces[child] = []
+						paint_faces[child] = []
 					paint_surfaces[child].append(surface)
+					paint_faces[child].append(Vector2i(first_face,end_face))
+				first_face = end_face
 	for wheel_name in ["FrontL","FrontR","RearL","RearR"]:
 		var tire: Node3D = model.get_node(wheel_name)
 		var hub := pivot(tire.position)
@@ -83,8 +95,18 @@ func pivot(at: Vector3, parent: Node3D = null) -> Node3D:
 
 func paint(color: Color) -> void:
 	for panel_mesh in paint_surfaces:
+		var enamel: ShaderMaterial = world.surfaces.paint(color).duplicate()
+		enamel.set_shader_parameter("rust_remaining", rust.get(str(panel_mesh.name), 100) / 100.0)
 		for surface in paint_surfaces[panel_mesh]:
-			panel_mesh.set_surface_override_material(surface, world.surfaces.paint(color))
+			panel_mesh.set_surface_override_material(surface, enamel)
+
+func sand(panel: MeshInstance3D) -> int:
+	var id := str(panel.name)
+	var remaining := maxi(0, int(rust.get(id, 100)) - 25)
+	rust[id] = remaining
+	var enamel: ShaderMaterial = panel.get_surface_override_material(paint_surfaces[panel][0])
+	enamel.set_shader_parameter("rust_remaining", remaining / 100.0)
+	return remaining
 
 func instruments(rpm: float, fuel: float, heat: float, gear: int) -> void:
 	speed_hand.rotation.z = deg_to_rad(126 - 252 * clampf(absf(speed) * 3.6 / 120.0, 0, 1))

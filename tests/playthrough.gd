@@ -28,6 +28,86 @@ func drive_for(game: Node3D, seconds: float, throttle: float, turn := 0.0, brake
 		game.drive_step(STEP, throttle, turn, brake)
 		game.tick_engine(STEP)
 
+func test_update(game: Game) -> void:
+	game.hud.hide_menu()
+	game.driving = false
+	game.ignition = false
+	game.truck.speed = 0
+	game.hunter.position = World.GAS + Vector3(-1.4,0,0)
+	game.interact()
+	check(game.hud.mode == "station", "Station pump could not be opened on foot")
+	var cash := game.money
+	check(not game.refuel(5), "Station dispensed to distant vehicle")
+	game.truck.position = World.GAS + Vector3(-4,0,0)
+	game.ignition = true
+	check(not game.refuel(5), "Refueled with engine running")
+	game.ignition = false
+	game.fuel = 18.5
+	game.money = 2
+	check(not game.refuel(1) and game.money == 2, "Unfunded fuel purchase")
+	game.money = cash
+	check(game.refuel(5) and game.money == cash-15, "Five-litre purchase")
+	check(game.refuel(24) and game.fuel == 24 and game.money == cash-17, "Partial final litre was overcharged")
+	check(not game.refuel(1) and game.money == cash-17, "Full tank charged again")
+	game.hud.hide_menu()
+	game.truck.position = World.DEPOT
+	check(game.accept(3) and not game.truck.cargo.visible, "Backhaul started with cargo")
+	game.driving = true
+	game.truck.position = World.STOPS[1]
+	game.interact()
+	check(game.stage == 1 and game.truck.cargo.visible and game.money == cash-17, "Load at sawmill")
+	game.stage = 0
+	check(game.load_game() and game.stage == 1 and game.truck.cargo.visible, "Lost backhaul stage")
+	game.truck.position = World.STOPS[0]
+	game.interact()
+	check(game.job == -1 and not game.deliver() and game.money == cash-17+1650, "Backhaul reward")
+	game.truck.position = World.DEPOT
+	check(game.accept(4) and game.papers.visible, "Courier paperwork missing")
+	game.truck.position = game.current_step()[0]
+	game.interact()
+	check(game.stage == 0, "Signed from inside pickup")
+	game.driving = false
+	for i in 2:
+		game.hunter.position = game.current_step()[0]
+		game.interact()
+	check(game.job == -1 and game.money == cash-17+1650+790, "Courier route failed")
+	game.truck.position = World.DEPOT
+	check(game.accept(5), "Timed contract unavailable")
+	game.tick_contract(30)
+	game.save_game()
+	game.job_seconds = 0
+	check(game.load_game() and game.job_seconds == 60, "Timer lost on load")
+	game.tick_contract(61)
+	check(game.job == -1 and not game.beacon.visible and not game.truck.cargo.visible, "Expired order still active")
+	check(game.accept(5), "Failed contract could not be retried")
+	game.truck.position = game.current_step()[0]
+	game.driving = true
+	game.interact()
+	check(game.money == cash-17+1650+790+980, "Timed job failed to pay")
+	game.recover()
+	game.truck.hood.rotation.x = 0
+	game.hunter.position = game.truck.to_global(Vector3(0,0,-3.15))
+	await physics_frame
+	look(game,game.truck.to_global(Vector3(0,1.3,-1.7)))
+	game.key(KEY_K)
+	check(game.truck.rust.get("Hood", 100) == 75, "Failed to target and sand hood")
+	game.load_game()
+	look(game,game.truck.to_global(Vector3(0,1.3,-1.7)))
+	for i in 4:
+		game.key(KEY_K)
+	var hood_mat: ShaderMaterial = game.truck.hood.get_surface_override_material(game.truck.paint_surfaces[game.truck.hood][0])
+	check(hood_mat.get_shader_parameter("rust_remaining") == 0.0 and game.truck.rust.get("Body",100) == 100, "Sanding affected incorrect materials")
+	game.truck.paint(Color.SEA_GREEN)
+	check(game.load_game() and game.truck.rust.get("Hood") == 0, "Rust removal did not survive load")
+	var foot := Vector3(0,0,-30)
+	game.life.advance(STEP, foot, 0, true)
+	check(game.life.splash.emitting and game.life.splash.position.y < 0.08 and game.life.splash.position.z < foot.z - 1.4, "No road impact")
+	foot = World.GARAGE + Vector3(0,0,-6.2)
+	game.life.advance(STEP, foot, 0, true)
+	check(game.life.splash.emitting and game.life.splash.position.y > 0.5 and game.life.splash.direction.z > 0.6, "Wall did not interrupt arc or deflect droplets")
+	game.life.advance(STEP, foot, 0, false)
+	check(not game.life.splash.emitting and not game.life.stream.visible, "Splash continued after release")
+
 func run() -> void:
 	var game := Game.new()
 	root.add_child(game)
@@ -182,6 +262,7 @@ func run() -> void:
 	check(game.money == 560 and game.installed[0] and game.shop.assembled() and game.completed == 1, "Save lost gameplay progress")
 	check(game.truck.position.is_equal_approx(location) and is_equal_approx(game.fuel, fuel), "Save lost pickup position or fuel")
 	check(game.shop.canisters == [75.0, 75.0, 75.0] and game.shop.reservoirs == [25.0, 25.0], "Liquid percentages did not survive load")
+	await test_update(game)
 	var legacy := FileAccess.open(game.save_path, FileAccess.WRITE)
 	legacy.store_string(JSON.stringify({"version": 1, "fuel": 18, "liquid": [true, false, true]}))
 	legacy.close()
@@ -190,6 +271,7 @@ func run() -> void:
 	game.riding = false
 	game.shop.held = -1
 	game.hunter.position = World.SHOP
+	game.update_camera()
 	game.interact()
 	check(game.hud.mode == "shop", "Store interaction failed")
 	var cash := game.money
