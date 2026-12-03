@@ -34,6 +34,9 @@ func build(node: Node3D, id: int) -> void:
 	var z_positions := [-0.228, -0.076, 0.076, 0.228]
 	match id:
 		0:
+			for side in [-1, 1]:
+				for rib in range(5):
+					world.box(node, Vector3(side * 0.128, -0.035, (rib-2)*0.13), Vector3(0.015, 0.17, 0.018), Color("#546b65"))
 			# Open deck and cylinder liners keep the rotating assembly visible.
 			for x in [-0.104,0.104]:
 				world.box(node,Vector3(x,-0.015,0),Vector3(0.045,0.255,0.66),IRON)
@@ -84,8 +87,8 @@ func build(node: Node3D, id: int) -> void:
 			world.box(node,Vector3.ZERO,Vector3(0.28,0.066,0.67),tint)
 			world.box(node,Vector3(0,0.041 if id==5 else -0.038,0),Vector3(0.30,0.014,0.69),IRON)
 			if id == 6:
-				world.box(node,Vector3(0,0.045,0),Vector3(0.17,0.055,0.59),Color("#64756d"))
-				for x in [-0.047,0,0.047]:
+				world.box(node,Vector3(0,0.045,0),Vector3(0.17,0.055,0.59),Color("#9a4735"))
+				for x in [-0.064,-0.032,0,0.032,0.064]:
 					world.box(node,Vector3(x,0.077,0),Vector3(0.009,0.009,0.42),STEEL)
 				world.cylinder(node,Vector3(0,0.085,0.218),0.035,0.035,0.024,BLACK,12)
 			for z in z_positions:

@@ -55,6 +55,15 @@ jobs:
           name: RustyPickup-Source
           path: ${{ runner.temp }}/RustyPickup-Source.zip
 
+      - name: Photograph vehicle models in Godot
+        run: |
+          mkdir -p "$RUNNER_TEMP/views"
+          xvfb-run -a godot --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x640 --script tests/vehicle_views.gd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vehicle-views
+          path: ${{ runner.temp }}/views/
+
   windows-smoke:
     if: github.ref_type == 'tag'
     needs: export

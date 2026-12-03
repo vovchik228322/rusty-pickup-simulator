@@ -70,6 +70,7 @@ func _ready() -> void:
 	hud.build()
 	add_child(residents)
 	residents.build(world)
+	world.people = residents.people
 	add_child(life)
 	life.build(world,camera)
 	add_child(radio)
@@ -114,6 +115,11 @@ func key(code: Key) -> void:
 	if not hud.mode.is_empty():
 		return
 	match code:
+		KEY_B: use_supply("beer")
+		KEY_C: use_supply("smoke")
+		KEY_U:
+			if not driving and not riding:
+				hud.toast("Удерживайте U • мочевой пузырь %d%%" % int(life.bladder))
 		KEY_E: interact()
 		KEY_F: seat()
 		KEY_I: start_engine()
@@ -140,7 +146,7 @@ func key(code: Key) -> void:
 				jump_speed = 4.5
 		KEY_J: menu("journal")
 		KEY_M: menu("map")
-		KEY_TAB: menu("inventory")
+		KEY_TAB, KEY_Y: menu("inventory")
 		KEY_BACKSPACE:
 			if not driving and not riding and hunter.position.distance_to(truck.position) > 160:
 				hunter.position = truck.position + Vector3(2.4, 0, 0)
@@ -159,7 +165,7 @@ func _physics_process(dt: float) -> void:
 	else:
 		walk_step(dt)
 	tick_engine(dt)
-	residents.advance(dt)
+	residents.advance(dt, hunter.position, truck, moped)
 	life.advance(dt,hunter.position,yaw,down(KEY_U) and not driving and not riding)
 	clock = fposmod(clock + dt / 1080.0, 1)
 	world.update_daylight(clock)
@@ -628,6 +634,7 @@ func menu(which: String) -> void:
 			hud.button("Вернуться", func(): menu("main"))
 		"pause":
 			hud.button("Продолжить", hud.hide_menu)
+			hud.button("Рюкзак • предметы и действия", func(): menu("inventory"))
 			hud.button("Настройки", func(): menu("settings"))
 			hud.button("Эвакуироваться в гараж • бесплатно", recover)
 			hud.button("Сохранить и выйти в главное меню", func(): save_game(); menu("main"))
@@ -647,6 +654,8 @@ func menu(which: String) -> void:
 				var name_text := "%s  →  %s     $%d" % [JOBS[i][0], World.STOP_NAMES[i], JOBS[i][1]]
 				hud.button(name_text, func(): if accept(i): hud.hide_menu(); hud.toast("Груз погружен"), job >= 0 or truck.position.distance_to(World.DEPOT) > 13 or not shop.assembled())
 		"shop":
+			hud.paragraph("В рюкзаке: пиво ×%d   •   сигареты ×%d" % [life.beers, life.cigarettes])
+			hud.button("Открыть рюкзак", func(): menu("inventory"))
 			hud.button("Бутылка пива • $5", func(): buy_supply(true), money < 5)
 			hud.button("Пачка сигарет • 10 шт. • $12", func(): buy_supply(false), money < 12)
 			hud.paragraph("Баланс $%d. Купленные детали устанавливаются на верстаке в гараже." % money)
@@ -677,7 +686,7 @@ func menu(which: String) -> void:
 			hud.paragraph("Мочевой пузырь %d%%   •   Удерживайте U пешком" % int(life.bladder))
 			var available := shop.held == -1 and not driving and not riding and life.active.is_empty()
 			hud.button("Выпить пиво • бутылок %d" % life.beers, func(): use_supply("beer"), life.beers == 0 or not available)
-			hud.button("Выкурить сигарету • осталось %d" % life.cigarettes, func(): use_supply("smoke"), life.cigarettes == 0 or not available)
+			hud.button("Выкурить сигарету • осталось %d" % life.cigarettes, func(): use_supply("smoke"), life.cigarettes == 0 or shop.held != -1 or not life.active.is_empty())
 			for i in 3:
 				hud.paragraph("%s   В пикапе %d%%   /   В канистре %d%%" % [Workshop.FLUIDS[i], roundi(fluid_level(i)), ceili(shop.canisters[i])])
 			var lines := PackedStringArray()
@@ -738,9 +747,14 @@ func buy_supply(beer: bool) -> void:
 	menu("shop")
 
 func use_supply(kind: String) -> void:
-	if not driving and not riding and shop.held == -1 and life.consume(kind):
+	if shop.held != -1 or (kind == "beer" and (driving or riding)):
+		hud.toast("Выйдите из транспорта и освободите руки (Q)")
+	elif life.consume(kind):
 		hud.hide_menu()
 		save_game()
+
+	else:
+		hud.toast("Дождитесь окончания действия" if not life.active.is_empty() else "Предмет закончился")
 
 func service(repair: bool) -> void:
 	if truck.position.distance_to(World.SHOP) >= 13:
