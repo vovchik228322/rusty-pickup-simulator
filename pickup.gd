@@ -32,11 +32,14 @@ func build(map) -> void:
 		world.box(body,Vector3(x_rail,0.57,-1.62),Vector3(0.14,0.18,1.52),DARK)
 	world.box(body,Vector3(0,0.62,-1.52),Vector3(1.32,0.16,0.18),DARK)
 	panel(body, Vector3(0, 0.89, 0.88), Vector3(1.87, 0.45, 2.15))
-	panel(body, Vector3(0, 1.99, -0.05), Vector3(1.92, 0.12, 1.55))
-	panel(body, Vector3(0, 1.25, 0.68), Vector3(1.84, 1.39, 0.12))
+	world.box(body, Vector3(0, 1.99, -0.05), Vector3(1.92, 0.12, 1.55), Color("#e4d8b2"))
+	panel(body, Vector3(0, 1.03, 0.68), Vector3(1.84, 0.75, 0.12))
+	for slat in range(-4, 5):
+		world.box(body, Vector3(slat * 0.16, 1.128, 1.52), Vector3(0.055, 0.036, 1.49), PAINT)
 	for x in [-0.88, 0.88]:
 		for z in [-0.8, 0.69]:
 			panel(body, Vector3(x, 1.57, z), Vector3(0.12, 0.82, 0.12))
+		world.box(body, Vector3(x, 1.29, 1.47), Vector3(0.19, 0.06, 1.61), Color("#e4d8b2"))
 		panel(body, Vector3(x, 1.02, 1.47), Vector3(0.18, 0.58, 1.6))
 		panel(body, Vector3(x, 0.98, -1.55), Vector3(0.17, 0.49, 1.52))
 		world.box(body, Vector3(x * 1.22, 1.53, -0.59), Vector3(0.23, 0.16, 0.13), STEEL)
@@ -52,6 +55,8 @@ func build(map) -> void:
 	hood.rotation.x = 1.13
 	tailgate = pivot(Vector3(0, 0.83, 2.32))
 	panel(tailgate, Vector3(0, 0.19, 0), Vector3(1.82, 0.48, 0.14))
+	world.box(tailgate, Vector3(0, 0.39, 0.074), Vector3(1.81, 0.055, 0.018), Color("#e4d8b2"))
+	world.box(tailgate, Vector3(0, 0.26, 0.09), Vector3(0.24, 0.055, 0.036), DARK)
 	for z in [-2.4, 2.4]:
 		world.box(body, Vector3(0, 0.61, z), Vector3(1.96, 0.2, 0.16), STEEL)
 	world.box(body, Vector3(0, 0.98, -2.27), Vector3(1.79, 0.48, 0.16), DARK)

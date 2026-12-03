@@ -32,7 +32,7 @@ func build() -> void:
 	crosshair = centered(359, "·", 28)
 	prompt = centered(408, "", 19)
 	message = centered(589, "", 21)
-	var footer := label("WASD  движение     E / ЛКМ  действие     Q  положить     F  транспорт     I  зажигание     M  карта     J  журнал     Esc  пауза", 15)
+	var footer := label("E действие   Q положить   F транспорт   I зажигание   Tab / Y рюкзак   B выпить   C курить   U удерживать: справить нужду   Esc пауза", 15)
 	footer.position = Vector2(30, 677)
 	hud.add_child(footer)
 

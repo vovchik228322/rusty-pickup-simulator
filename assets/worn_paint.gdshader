@@ -20,8 +20,8 @@ void fragment() {
 	vec2 uv_edge = min(UV,vec2(1.0)-UV);
 	float seam = exp(-min(uv_edge.x,uv_edge.y)*32.0);
 	float damage = grain.r * 0.42 + stain * 0.60 + seam * 0.125 + (grain.g - 0.5) * 0.05;
-	float rust = smoothstep(0.65, 0.77, damage);
-	float primer = smoothstep(0.62,0.69,damage) * (1.0-rust);
+	float rust = smoothstep(0.56, 0.71, damage + seam * 0.06);
+	float primer = smoothstep(0.53,0.63,damage) * (1.0-rust);
 	float bare = smoothstep(0.81, 0.93, grain.b) * (1.0 - rust);
 	ALBEDO = mix(paint.rgb * (0.73 + grain.g * 0.47), corrosion.rgb * (0.5 + grain.g * 0.80), rust);
 	ALBEDO = mix(ALBEDO, vec3(0.29,0.24,0.18), primer*0.52);

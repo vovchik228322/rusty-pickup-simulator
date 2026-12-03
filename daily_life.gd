@@ -47,6 +47,8 @@ func build(world, camera: Camera3D) -> void:
 	stream = MeshInstance3D.new()
 	add_child(stream)
 	var water := StandardMaterial3D.new()
+	water.cull_mode = BaseMaterial3D.CULL_DISABLED
+	water.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	water.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	water.albedo_color = Color(0.86,0.78,0.36,0.58)
 	stream.material_override = water
@@ -109,4 +111,4 @@ func advance(dt: float, foot: Vector3, yaw: float, relieving: bool) -> void:
 
 func arc_point(t: float, side: int) -> Vector3:
 	var a := TAU*side/5.0
-	return Vector3(cos(a)*0.009,0.15*t-1.04*t*t+sin(a)*0.009,-0.16-1.18*t)
+	return Vector3(cos(a)*0.009,0.15*t-1.04*t*t+sin(a)*0.009,-0.38-1.18*t)
