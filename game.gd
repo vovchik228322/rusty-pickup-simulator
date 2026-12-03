@@ -237,7 +237,7 @@ func tick_engine(dt: float) -> void:
 		heat = move_toward(heat, 20, dt * 0.6)
 	if not driving:
 		truck.sound(ignition, 750, 0)
-	truck.dash.text = "%03d км/ч   %04d об/мин\n%d л   %d °C   %s" % [int(absf(truck.speed) * 3.6), int(rpm) if ignition else 0, int(fuel), int(heat), str(gear) if ignition else "—"]
+	truck.instruments(rpm if ignition else 0.0, fuel, heat, gear)
 
 func update_camera() -> void:
 	if riding:

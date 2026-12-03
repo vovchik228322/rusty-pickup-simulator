@@ -4,3 +4,5 @@ build/
 Music/*
 !Music/README.txt
 !Music/.gdignore
+
+__pycache__/

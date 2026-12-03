@@ -17,7 +17,10 @@ var front_wheels: Array[Node3D] = []
 var dash: Label3D
 var headlights: Array[SpotLight3D] = []
 var brake_lights: Array[MeshInstance3D] = []
-var paintwork: Array[MeshInstance3D] = []
+var paint_surfaces: Dictionary = {}
+var steering_wheel: Node3D
+var speed_hand: Node3D
+var tach_hand: Node3D
 var motor := preload("res://motor_audio.gd").new()
 var world
 
@@ -25,75 +28,43 @@ func build(map) -> void:
 	world = map
 	position = START
 	rotation.y = PI / 2
-	var body := Node3D.new()
-	add_child(body)
-	panel(body, Vector3(0, 0.66, 0.75), Vector3(1.84, 0.45, 3.22))
-	for x_rail in [-0.59, 0.59]:
-		world.box(body,Vector3(x_rail,0.57,-1.62),Vector3(0.14,0.18,1.52),DARK)
-	world.box(body,Vector3(0,0.62,-1.52),Vector3(1.32,0.16,0.18),DARK)
-	panel(body, Vector3(0, 0.89, 0.88), Vector3(1.87, 0.45, 2.15))
-	panel(body, Vector3(0, 1.99, -0.05), Vector3(1.92, 0.12, 1.55))
-	panel(body, Vector3(0, 1.25, 0.68), Vector3(1.84, 1.39, 0.12))
-	for x in [-0.88, 0.88]:
-		for z in [-0.8, 0.69]:
-			panel(body, Vector3(x, 1.57, z), Vector3(0.12, 0.82, 0.12))
-		panel(body, Vector3(x, 1.02, 1.47), Vector3(0.18, 0.58, 1.6))
-		panel(body, Vector3(x, 0.98, -1.55), Vector3(0.17, 0.49, 1.52))
-		world.box(body, Vector3(x * 1.22, 1.53, -0.59), Vector3(0.23, 0.16, 0.13), STEEL)
-	door = pivot(Vector3(-0.88, 0.9, -0.75))
-	panel(door, Vector3(0, 0.04, 0.68), Vector3(0.12, 0.53, 1.4))
-	world.box(door, Vector3(-0.067, 0.18, 1.02), Vector3(0.04, 0.06, 0.19), STEEL)
-	panel(body, Vector3(0.88, 0.94, -0.01), Vector3(0.12, 0.53, 1.4))
-	world.box(body,Vector3(0,1.0,-0.86),Vector3(1.62,0.42,0.06),DARK)
-	for side in [-1,1]:
-		world.box(body,Vector3(side*0.70,0.84,-1.62),Vector3(0.22,0.14,1.08),DARK)
-	hood = pivot(Vector3(0, 1.25, -0.83))
-	panel(hood, Vector3(0, 0, -0.75), Vector3(1.85, 0.12, 1.5))
+	var model: Node3D = preload("res://assets/vehicles/fieldline.glb").instantiate()
+	add_child(model)
+	hood = model.get_node("Hood")
+	door = model.get_node("DriverDoor")
+	tailgate = model.get_node("Tailgate")
+	steering_wheel = model.get_node("Steering")
+	speed_hand = model.get_node("SpeedHand")
+	tach_hand = model.get_node("TachHand")
+	brake_lights.append(model.get_node("StopLenses"))
+	for child in model.get_children():
+		if child is MeshInstance3D:
+			for surface in child.mesh.get_surface_count():
+				var original: Material = child.mesh.surface_get_material(surface)
+				if original and original.resource_name == "Truck enamel":
+					if not paint_surfaces.has(child):
+						paint_surfaces[child] = []
+					paint_surfaces[child].append(surface)
+	for wheel_name in ["FrontL","FrontR","RearL","RearR"]:
+		var tire: Node3D = model.get_node(wheel_name)
+		var hub := pivot(tire.position)
+		tire.reparent(hub, true)
+		wheels.append(tire)
+		if wheel_name.begins_with("Front"):
+			front_wheels.append(hub)
 	hood.rotation.x = 1.13
-	tailgate = pivot(Vector3(0, 0.83, 2.32))
-	panel(tailgate, Vector3(0, 0.19, 0), Vector3(1.82, 0.48, 0.14))
-	for z in [-2.4, 2.4]:
-		world.box(body, Vector3(0, 0.61, z), Vector3(1.96, 0.2, 0.16), STEEL)
-	world.box(body, Vector3(0, 0.98, -2.27), Vector3(1.79, 0.48, 0.16), DARK)
-	for i in 6:
-		world.box(body, Vector3((i - 2.5) * 0.14, 0.99, -2.36), Vector3(0.06, 0.28, 0.025), STEEL)
-	for x in [-0.69, 0.69]:
-		world.box(body, Vector3(x, 1.03, -2.37), Vector3(0.33, 0.24, 0.12), Color("#eddaa1"))
-		brake_lights.append(world.box(body, Vector3(x, 1.05, 2.41), Vector3(0.22, 0.24, 0.08), Color("#782d27")))
+	for x in [-0.735, 0.735]:
 		var beam := SpotLight3D.new()
-		beam.position = Vector3(x, 1.06, -2.47)
+		beam.position = Vector3(x, 1.04, -2.47)
 		beam.rotation_degrees.x = -7
 		beam.light_color = Color("#ffdfad")
 		beam.spot_range = 38
 		beam.spot_angle = 33
-		beam.visible = false
+		beam.hide()
 		add_child(beam)
 		headlights.append(beam)
-	for x in [-0.92, 0.92]:
-		for z in [-1.52, 1.46]:
-			var hub := pivot(Vector3(x, 0.44, z))
-			var tire := pivot(Vector3.ZERO, hub)
-			var rubber: MeshInstance3D = world.cylinder(tire, Vector3.ZERO, 0.43, 0.43, 0.3, DARK, 16)
-			rubber.rotation.z = PI / 2
-			var rim: MeshInstance3D = world.cylinder(tire, Vector3(signf(x) * 0.156, 0, 0), 0.24, 0.24, 0.028, STEEL, 12)
-			rim.rotation.z = PI / 2
-			world.box(tire, Vector3(signf(x) * 0.18, 0.08, 0), Vector3(0.028, 0.19, 0.047), DARK)
-			wheels.append(tire)
-			if z < 0:
-				front_wheels.append(hub)
-	world.box(body, Vector3(0, 1.23, -0.71), Vector3(1.74, 0.13, 0.39), DARK)
-	for x in [-0.44, 0.44]:
-		world.box(body, Vector3(x, 0.96, 0.25), Vector3(0.62, 0.18, 0.58), Color("#67594b"))
-		world.box(body, Vector3(x, 1.19, 0.47), Vector3(0.62, 0.64, 0.11), Color("#67594b"))
-	var wheel_center := Vector3(-0.43, 1.29, -0.43)
-	for i in 12:
-		var angle := TAU * i / 12
-		var spoke: MeshInstance3D = world.box(body, wheel_center + Vector3(cos(angle) * 0.21, sin(angle) * 0.18, 0), Vector3(0.111, 0.039, 0.036), DARK)
-		spoke.rotation.z = angle + PI / 2
-	world.box(body, wheel_center, Vector3(0.35, 0.045, 0.04), STEEL)
-	world.box(body, Vector3(-0.42, 1.40, -0.82), Vector3(0.61, 0.18, 0.06), Color("#323932"))
-	dash = world.placard(body, Vector3(-0.42, 1.42, -0.783), "", 0.00122)
-	dash.modulate = Color("#f3cc89")
+	dash = world.placard(model, Vector3(0.10, 1.25, -0.515), "", 0.00072)
+	dash.modulate = Color("#eac18a")
 	cargo = pivot(Vector3(0, 0.89, 1.43))
 	world.box(cargo, Vector3(0, 0.28, 0), Vector3(1.18, 0.56, 1.01), Color("#ab8457"))
 	for x in [-0.42, 0.42]:
@@ -104,9 +75,6 @@ func build(map) -> void:
 	motor.build(4)
 	paint(PAINT)
 
-func panel(parent: Node3D, at: Vector3, size: Vector3) -> void:
-	paintwork.append(world.box(parent, at, size, PAINT))
-
 func pivot(at: Vector3, parent: Node3D = null) -> Node3D:
 	var node := Node3D.new()
 	node.position = at
@@ -114,8 +82,15 @@ func pivot(at: Vector3, parent: Node3D = null) -> Node3D:
 	return node
 
 func paint(color: Color) -> void:
-	for panel_mesh in paintwork:
-		panel_mesh.material_override = world.surfaces.paint(color)
+	for panel_mesh in paint_surfaces:
+		for surface in paint_surfaces[panel_mesh]:
+			panel_mesh.set_surface_override_material(surface, world.surfaces.paint(color))
+
+func instruments(rpm: float, fuel: float, heat: float, gear: int) -> void:
+	speed_hand.rotation.z = deg_to_rad(126 - 252 * clampf(absf(speed) * 3.6 / 120.0, 0, 1))
+	tach_hand.rotation.z = deg_to_rad(126 - 252 * clampf(rpm / 6000.0, 0, 1))
+	steering_wheel.rotation.z = -steering * 1.55
+	dash.text = "%02d л   %d °C   %s" % [int(fuel), int(heat), str(gear) if rpm > 0 else "—"]
 
 func sound(active: bool, rpm: float, throttle: float) -> void:
 	motor.update_motor(active, rpm, throttle)

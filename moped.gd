@@ -1,47 +1,28 @@
 extends Node3D
 
 const START := Vector3(11, 0, 14.0)
-const BODY := Color("#397572")
-const RUBBER := Color("#272c2a")
-const CHROME := Color("#9b9c8b")
-const DARK := Color("#38392f")
-
 var speed := 0.0
 var steering := 0.0
 var world
-var frame := Node3D.new()
-var fork := Node3D.new()
-var wheel_front := Node3D.new()
-var wheel_rear := Node3D.new()
+var frame: Node3D
+var fork: Node3D
+var wheel_front: Node3D
+var wheel_rear: Node3D
+var speed_hand: Node3D
 var beam := SpotLight3D.new()
 var motor := preload("res://motor_audio.gd").new()
 
 func build(map) -> void:
 	world = map
+	frame = preload("res://assets/vehicles/volna.glb").instantiate()
 	add_child(frame)
-	var tank: MeshInstance3D = world.box(frame, Vector3(0, 0.76, -0.12), Vector3(0.26, 0.24, 0.52), BODY)
-	tank.material_override = world.surfaces.paint(BODY)
-	world.box(frame, Vector3(0, 0.90, 0.35), Vector3(0.33, 0.105, 0.48), DARK)
-	world.box(frame, Vector3(0, 0.47, 0.05), Vector3(0.31, 0.29, 0.41), CHROME)
-	world.box(frame, Vector3(0, 0.55, 0.31), Vector3(0.13, 0.12, 0.7), DARK)
-	world.box(frame, Vector3(0, 0.79, 0.72), Vector3(0.26, 0.10, 0.38), BODY)
-	world.box(frame, Vector3(0, 0.76, 0.92), Vector3(0.15, 0.09, 0.03), Color("#b6492d"))
-	bar(Vector3(0.17, 0.36, 0.14), Vector3(0.17, 0.24, 0.80), 0.041, CHROME)
-	bar(Vector3(-0.15, 0.75, 0.38), Vector3(-0.15, 0.31, 0.71), 0.027, DARK)
-	bar(Vector3(0.15, 0.75, 0.38), Vector3(0.15, 0.31, 0.71), 0.027, DARK)
-	fork.position = Vector3(0, 0, -0.62)
-	frame.add_child(fork)
-	for x in [-0.12, 0.12]:
-		var strut: MeshInstance3D = world.cylinder(fork, Vector3(x, 0.58, 0.04), 0.027, 0.027, 0.66, CHROME, 8)
-		strut.rotation.x = 0.2
-	world.box(fork, Vector3(0, 0.94, 0.10), Vector3(0.63, 0.043, 0.087), CHROME)
-	for x in [-0.29, 0.29]:
-		world.box(fork, Vector3(x, 0.94, 0.10), Vector3(0.14, 0.063, 0.092), RUBBER)
-	world.box(fork, Vector3(0, 0.83, -0.083), Vector3(0.24, 0.16, 0.13), Color("#ead69d"))
-	world.box(fork, Vector3(0, 0.57, -0.02), Vector3(0.16, 0.064, 0.40), BODY)
-	make_wheel(wheel_front, fork, Vector3(0, 0.28, 0))
-	make_wheel(wheel_rear, frame, Vector3(0, 0.28, 0.67))
-	beam.position = Vector3(0, 0.82, -0.16)
+	fork = frame.get_node("Fork")
+	wheel_front = frame.get_node("Front")
+	wheel_rear = frame.get_node("Rear")
+	speed_hand = frame.get_node("BikeHand")
+	wheel_front.reparent(fork,true)
+	speed_hand.reparent(fork,true)
+	beam.position = Vector3(0, 0.85, -0.065)
 	beam.rotation_degrees.x = -9
 	beam.light_color = Color("#ffdfad")
 	beam.spot_range = 27.0
@@ -54,22 +35,9 @@ func build(map) -> void:
 	motor.running.volume_db = -11
 	reset()
 
-func bar(from: Vector3, to: Vector3, radius: float, color: Color) -> void:
-	var direction := to - from
-	var tube: MeshInstance3D = world.cylinder(frame, (from + to) / 2.0, radius, radius, direction.length(), color, 8)
-	tube.quaternion = Quaternion(Vector3.UP, direction.normalized())
-
-func make_wheel(wheel: Node3D, parent: Node3D, at: Vector3) -> void:
-	wheel.position = at
-	parent.add_child(wheel)
-	var tire: MeshInstance3D = world.cylinder(wheel, Vector3.ZERO, 0.28, 0.28, 0.116, RUBBER, 20)
-	tire.rotation.z = PI / 2
-	for x in [-0.06, 0.06]:
-		var hub: MeshInstance3D = world.cylinder(wheel, Vector3(x, 0, 0), 0.21, 0.21, 0.014, CHROME, 14)
-		hub.rotation.z = PI / 2
-		for i in 8:
-			var spoke: MeshInstance3D = world.box(wheel, Vector3(x * 1.16, 0, 0), Vector3(0.014, 0.021, 0.37), DARK)
-			spoke.rotation.x = TAU * i / 8.0
+func update_dial() -> void:
+	var angle := deg_to_rad(126 - 252 * clampf(speed * 3.6 / 60.0, 0, 1))
+	speed_hand.quaternion = Quaternion(Vector3(0, 0.76, 0.65).normalized(), angle)
 
 func reset() -> void:
 	position = START
@@ -82,6 +50,7 @@ func stop() -> void:
 	steering = 0
 	frame.rotation.z = 0
 	fork.rotation.y = 0
+	update_dial()
 	motor.silence()
 
 func ride(dt: float, throttle: float, turn: float, brake: bool, pickup: Node3D) -> void:
@@ -108,6 +77,7 @@ func ride(dt: float, throttle: float, turn: float, brake: bool, pickup: Node3D) 
 	fork.rotation.y = -steering * 0.46
 	wheel_front.rotate_x(-speed * dt / 0.28)
 	wheel_rear.rotate_x(-speed * dt / 0.28)
+	update_dial()
 	motor.update_motor(true, lerpf(1700, 6600, speed / 15.0), maxf(0, throttle))
 
 func hits_pickup(at: Vector3, pickup: Node3D) -> bool:
