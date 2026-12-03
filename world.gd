@@ -7,6 +7,8 @@ const GAS := Vector3(17, 0, -192)
 const GAS_PRICE := 3
 const STOPS := [Vector3(19, 0, -267), Vector3(-19, 0, -450), Vector3(265, 0, -347)]
 const STOP_NAMES := ["Ферма «Тихая»", "Лесопилка", "Озёрный причал"]
+const Hills := preload("res://highlands.gd")
+var traffic := preload("res://road_traffic.gd").new()
 const ROAD_Z := -347.0
 
 var people: Array[Node3D] = []
@@ -77,6 +79,8 @@ func solid(at: Vector3, size: Vector3, color: Color) -> void:
 	obstacles.append(Rect2(Vector2(at.x - size.x / 2, at.z - size.z / 2), Vector2(size.x, size.z)))
 
 func blocked(at: Vector3, radius: float) -> bool:
+	if traffic.is_inside_tree() and traffic.blocked(at,radius):
+		return true
 	if absf(at.x) > 1480 or absf(at.z) > 1480:
 		return true
 	for person in people:
@@ -169,7 +173,9 @@ func build() -> void:
 	sun.directional_shadow_max_distance = 56.0
 	box(self, Vector3(0, -0.55, 0), Vector3(3000, 1, 3000), Color("#747d4e"))
 	box(self, Vector3(0, -0.023, -42), Vector3(10, 0.05, 1120), Color("#4c5151"))
-	box(self, Vector3(149, -0.015, ROAD_Z), Vector3(300, 0.05, 7), Color("#a78d60"))
+	box(self, Vector3(11.5, -0.015, ROAD_Z), Vector3(25, 0.05, 7), Color("#a78d60"))
+	box(self, Vector3(269.5, -0.015, ROAD_Z), Vector3(59, 0.05, 7), Color("#a78d60"))
+	Hills.build(self)
 	for x in [-4.6, 4.6]:
 		box(self, Vector3(x, 0.006, -42), Vector3(0.10, 0.012, 1120), Color("#b4b1a1"))
 		box(self, Vector3(x * 1.22, -0.035, -42), Vector3(1.48, 0.022, 1120), Color("#827966"))
@@ -267,6 +273,7 @@ func build() -> void:
 				continue
 		if absf(p.x) < (23 if forest_edge else 105) or absf(p.z - ROAD_Z) < 21 or (p.x > 245 and p.x < 455 and p.z > -490 and p.z < -340):
 			continue
+		p.y = Hills.height(p)
 		var tall := rng.randf_range(4, 9)
 		var trunk := cylinder(trees, p + Vector3(0, tall * 0.28, 0), 0.24, 0.17, tall * 0.56, Color("#604c3a"), 6)
 		var trunk_shape := CylinderShape3D.new()
@@ -282,6 +289,8 @@ func build() -> void:
 		cylinder(self, p, rng.randf_range(115, 245), 5, rng.randf_range(80, 260), Color("#758583"), 6)
 
 	add_grass()
+	add_child(traffic)
+	traffic.build(self)
 
 func add_grass() -> void:
 	var blade := SurfaceTool.new()
@@ -306,6 +315,7 @@ func add_grass() -> void:
 		var used := 0
 		for i in 180:
 			var p := Vector3(rng.randf_range(6.6,64)*(1 if i%2 else -1),-0.045,z+rng.randf()*20)
+			p.y += Hills.height(p)
 			var clear := absf(p.z-ROAD_Z)>5
 			for site in [GARAGE,DEPOT,SHOP,GAS]+STOPS:
 				if absf(p.z-site.z)<10 and absf(p.x)<absf(site.x)+8:

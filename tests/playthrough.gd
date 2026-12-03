@@ -108,6 +108,106 @@ func test_update(game: Game) -> void:
 	game.life.advance(STEP, foot, 0, false)
 	check(not game.life.splash.emitting and not game.life.stream.visible, "Splash continued after release")
 
+func test_county(game: Game) -> void:
+	game.recover()
+	game.truck.position = World.DEPOT
+	check(game.accept(6) and game.props.waiting.visible, "Passenger not waiting")
+	game.truck.position = game.destination()
+	game.driving = false
+	check(not game.deliver(), "Taxi accepted passenger without driver")
+	game.driving = true
+	game.truck.speed = 3
+	check(not game.deliver(), "Boarded a moving pickup")
+	game.truck.speed = 0
+	game.interact()
+	check(game.props.seated.visible and not game.props.waiting.visible, "Passenger failed to board cab")
+	check(game.load_game() and game.props.seated.visible, "Passenger lost on reload")
+	var balance := game.money
+	game.truck.position = game.destination()
+	game.interact()
+	check(game.job == -1 and game.money == balance+1250 and not game.props.seated.visible and game.props.waiting.visible, "Taxi dropoff")
+	game.truck.position = World.DEPOT
+	check(game.accept(7), "Sprint failed to start")
+	var gate := game.destination()
+	game.last_gate_position = gate+Vector3(-8,0,1)
+	game.truck.position = gate+Vector3(-8,0,-1)
+	game.tick_contract(STEP)
+	check(game.stage == 0 and not game.deliver(), "Rally accepted missed gate or manual delivery")
+	game.last_gate_position = gate+Vector3.FORWARD
+	game.truck.position = gate+Vector3.BACK
+	game.tick_contract(STEP)
+	check(game.stage == 0, "Rally accepted wrong direction")
+	for i in 4:
+		gate = game.destination()
+		var travel := Vector3.FORWARD if i<2 else Vector3.RIGHT
+		game.last_gate_position = gate-travel
+		game.truck.position = gate+travel
+		game.tick_contract(STEP)
+		if i == 2:
+			check(game.load_game() and game.stage == 3 and game.props.gate.visible, "Lost hill checkpoint")
+	check(game.job == -1 and game.money == balance+1250+1850, "Rally finish payout")
+	game.truck.position = World.DEPOT
+	check(game.accept(8) and game.world.traffic.stranded.visible, "Breakdown unavailable")
+	game.driving = false
+	game.hunter.position = game.destination()
+	game.interact()
+	check(game.stage == 1 and not game.props.tools_case.visible, "Starting kit not collected")
+	game.hunter.position = game.destination()
+	game.work_on_engine(2,true)
+	game.work_on_engine(STEP,false)
+	check(game.repair_time == 0, "Interrupted roadside repair retained progress")
+	game.work_on_engine(3.1,true)
+	check(game.job == -1 and game.money == balance+1250+1850+1450 and game.world.traffic.recently_repaired, "Roadside assist payout")
+	game.recover()
+	var money_before := game.money
+	game.restore_body()
+	game.restore_body()
+	check(game.money == money_before-150 and game.truck.rust.values().all(func(v): return v==0), "Body restoration or repeat charge failed")
+	game.hud.hide_menu()
+	for id in [3,4,6,7,8]:
+		check(game.purchase(id) and game.fit(id) and game.shop.tuning.kits[id].is_visible_in_tree(), "Failed to fit visible kit %d" % id)
+	check(game.load_game() and game.installed[8] and game.shop.tuning.kits[8].is_visible_in_tree(), "Lost fitted oil cooler")
+	game.ignition = true
+	game.fuel = 22
+	game.tick_engine(1)
+	check(is_equal_approx(22-game.fuel,0.008*1.3*0.82), "Economy ignition did not reduce turbo fuel use")
+	game.heat = 65
+	game.tick_engine(10)
+	check(game.heat < 72, "Oil cooler did not reduce engine temperature")
+	game.driving = true
+	game.truck.position = Vector3(28,0,World.ROAD_Z)
+	game.truck.rotation = Vector3(0,-PI/2,0)
+	drive_for(game,5,1)
+	check(game.truck.position.x > 45 and game.truck.position.y > 1 and game.truck.rotation.x > 0.02, "Pickup failed to climb dirt ridge")
+	game.moped.position = Vector3(53,0,World.ROAD_Z+3)
+	game.moped.rotation.y = -PI/2
+	game.moped.ride(STEP,1,0,false,game.truck)
+	check(game.moped.position.y > 2 and game.moped.rotation.x > 0, "Moped not following hill surface")
+	game.driving = false
+	game.hunter.position = Vector3(177,0,World.ROAD_Z)
+	game.walk_step(STEP)
+	check(is_equal_approx(game.hunter.position.y,14), "Player not standing on hill crest")
+	await physics_frame
+	var ray := PhysicsRayQueryParameters3D.create(game.hunter.position+Vector3.UP*2,game.hunter.position-Vector3.UP*2)
+	var hit := game.get_world_3d().direct_space_state.intersect_ray(ray)
+	check(not hit.is_empty() and absf(hit.position.y-14)<0.02, "Road collision does not follow crest")
+	var traffic := game.world.traffic
+	var parked: Vector3 = traffic.cars[0].position+Vector3.FORWARD*10
+	game.truck.position = parked
+	game.truck.rotation = Vector3.ZERO
+	for i in 150:
+		traffic.advance(STEP,game.truck,game.moped,game.hunter.position,true)
+	check(traffic.speeds[0] == 0 and traffic.cars[0].position.distance_to(parked)>3.9, "Driver failed to stop ahead of pickup")
+	game.truck.position.x += 8
+	for i in 90:
+		traffic.advance(STEP,game.truck,game.moped,game.hunter.position,true)
+	check(traffic.speeds[0]>2 and game.world.blocked(traffic.cars[0].position,0.3), "Traffic did not resume or had no collision")
+	var saved_car := traffic.cars[0].position
+	game.save_game()
+	traffic.distances[0] = 220
+	traffic.place(0)
+	check(game.load_game() and traffic.cars[0].position.is_equal_approx(saved_car), "Traffic position not restored")
+
 func run() -> void:
 	var game := Game.new()
 	root.add_child(game)
@@ -263,6 +363,17 @@ func run() -> void:
 	check(game.truck.position.is_equal_approx(location) and is_equal_approx(game.fuel, fuel), "Save lost pickup position or fuel")
 	check(game.shop.canisters == [75.0, 75.0, 75.0] and game.shop.reservoirs == [25.0, 25.0], "Liquid percentages did not survive load")
 	await test_update(game)
+	await test_county(game)
+	var previous: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(game.save_path))
+	previous["version"] = 4
+	previous["installed"] = [true,false,false,false,false,false]
+	previous["owned"] = previous.installed
+	previous.erase("traffic")
+	previous.erase("traffic_speeds")
+	var old_file := FileAccess.open(game.save_path, FileAccess.WRITE)
+	old_file.store_string(JSON.stringify(previous))
+	old_file.close()
+	check(game.load_game() and game.installed.size() == 9 and game.shop.tuning.kits[0].visible and not game.shop.tuning.kits[8].visible, "0.5 save failed to migrate installed kits")
 	var legacy := FileAccess.open(game.save_path, FileAccess.WRITE)
 	legacy.store_string(JSON.stringify({"version": 1, "fuel": 18, "liquid": [true, false, true]}))
 	legacy.close()

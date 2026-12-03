@@ -31,14 +31,17 @@ var fuel := 0.0
 var heat := 20.0
 var wear := 0.0
 var money := 500
+var props := preload("res://contract_props.gd").new()
+var repair_time := 0.0
+var last_gate_position := Vector3.ZERO
 var stage := 0
 var job_seconds := 0.0
 var papers: Node3D
 var sanding_panel: MeshInstance3D
 var job := -1
 var completed := 0
-var owned: Array[bool] = [false, false, false, false, false, false]
-var installed: Array[bool] = [false, false, false, false, false, false]
+var owned: Array[bool] = []
+var installed: Array[bool] = []
 var target := ""
 var target_id := -1
 var target_name := ""
@@ -52,6 +55,8 @@ var beacon: Node3D
 var save_path := SAVE
 
 func _ready() -> void:
+	owned.resize(Workshop.UPGRADES.size())
+	installed.resize(Workshop.UPGRADES.size())
 	add_child(world)
 	world.build()
 	add_child(truck)
@@ -85,6 +90,8 @@ func _ready() -> void:
 	world.box(papers, Vector3(0,0.86,0), Vector3(0.30,0.04,0.39), Color("#eedfbd"))
 	world.box(papers, Vector3(0,0.89,-0.13), Vector3(0.15,0.02,0.04), Color("#495653"))
 	beacon.hide()
+	add_child(props)
+	props.build(world,truck,beacon)
 	update_camera()
 	menu("main")
 
@@ -171,6 +178,8 @@ func _physics_process(dt: float) -> void:
 	else:
 		walk_step(dt)
 	tick_engine(dt)
+	world.traffic.advance(dt,truck,moped,hunter.position,not riding and not driving)
+	props.advance(dt)
 	residents.advance(dt, hunter.position, truck, moped)
 	tick_contract(dt)
 	life.advance(dt,hunter.position + Vector3.UP * lift,yaw,down(KEY_U) and not driving and not riding)
@@ -195,6 +204,7 @@ func walk_step(dt: float) -> void:
 		hunter.position.x += step.x
 	elif can_walk(hunter.position + Vector3(0, 0, step.z)):
 		hunter.position.z += step.z
+	hunter.position.y = World.Hills.height(hunter.position)
 	if lift > 0 or jump_speed > 0:
 		jump_speed -= 10.4 * dt
 		lift = maxf(lift + jump_speed * dt, 0)
@@ -211,7 +221,7 @@ func can_walk(at: Vector3) -> bool:
 func drive_step(dt: float, throttle: float, turn: float, handbrake: bool) -> void:
 	if not manual:
 		gear = clampi(1 + int(absf(truck.speed) / 8.0), 1, 4)
-	var torque := 3.9 * (1.0 + 0.35 * int(installed[0]) + 0.55 * int(installed[4]))
+	var torque := 3.9 * (1.0 + 0.35 * int(installed[0]) + 0.55 * int(installed[4]) + 0.20 * int(installed[7]))
 	torque *= (1.0 - 0.68 * wear) * (1.0 - (gear - 1) * 0.11)
 	var limit := minf(29.5 + 2.5 * int(installed[0]) + 5.0 * int(installed[4]), gear * 8.5)
 	var grip := 0.68 if installed[1] else 0.14
@@ -235,9 +245,9 @@ func tick_engine(dt: float) -> void:
 			hud.toast("Мотор завёлся")
 			save_game()
 	if ignition:
-		fuel = maxf(0, fuel - dt * (0.008 + absf(truck.speed) * 0.00155) * (1.3 if installed[4] else 1.0))
+		fuel = maxf(0, fuel - dt * (0.008 + absf(truck.speed) * 0.00155) * (1.3 if installed[4] else 1.0) * (0.82 if installed[6] else 1.0))
 		var low_coolant := maxf(0, 0.5 - shop.reservoirs[1] / 100.0)
-		var target_heat := 74.0 + absf(truck.speed) * (1.35 if not installed[3] else 0.58) + wear * 30 + low_coolant * 19
+		var target_heat := 74.0 - 9.0 * int(installed[8]) + absf(truck.speed) * (1.35 if not installed[3] else 0.58) + wear * 30 + low_coolant * 19
 		if shop.reservoirs[0] < 50.0 and rpm > 3200:
 			wear = minf(1, wear + dt * 0.0007)
 		heat = move_toward(heat, target_heat, dt * 0.9)
@@ -255,10 +265,10 @@ func tick_engine(dt: float) -> void:
 func update_camera() -> void:
 	if riding:
 		camera.position = moped.to_global(Vector3(0, 1.52, 0.22))
-		camera.rotation = Vector3(pitch, moped.rotation.y + yaw, moped.frame.rotation.z * 0.55)
+		camera.rotation = Vector3(pitch+moped.rotation.x, moped.rotation.y + yaw, moped.frame.rotation.z * 0.55)
 	elif driving:
 		camera.position = truck.to_global(Vector3(-0.43, 1.58, 0.21))
-		camera.rotation = Vector3(pitch, truck.rotation.y + yaw, 0)
+		camera.rotation = Vector3(pitch+truck.rotation.x, truck.rotation.y + yaw, truck.rotation.z)
 	else:
 		camera.position = hunter.position + Vector3(0, (1.18 if down(KEY_CTRL) else 1.65) + lift, 0)
 		camera.rotation = Vector3(pitch, yaw, 0)
@@ -468,7 +478,7 @@ func choose_target() -> void:
 		set_target("upgrade", -1, "Установка тюнинга")
 	if target.is_empty() and hunter.position.distance_to(World.GAS) < 3.2:
 		set_target("station", -1, "Колонка АИ-92")
-	if job >= 0 and hunter.position.distance_to(current_step()[0]) < (2.1 if current_step()[2] else 4.0):
+	if job >= 0 and kind() != "rally" and hunter.position.distance_to(destination()) < (2.1 if current_step()[2] else 4.0):
 		set_target("delivery", -1, current_step()[1])
 
 func set_target(kind: String, id: int, caption: String) -> void:
@@ -480,7 +490,7 @@ func interact() -> void:
 	if riding:
 		return
 	if driving:
-		if job >= 0 and truck.position.distance_to(current_step()[0]) < 8:
+		if job >= 0 and truck.position.distance_to(destination()) < 8:
 			deliver()
 		return
 	choose_target()
@@ -547,6 +557,7 @@ func drop_item() -> void:
 	var at := hunter.position
 	for offset in [0.85, 1.32, 0.38, 0.0]:
 		var spot: Vector3 = hunter.position + forward * float(offset)
+		spot.y = World.Hills.height(spot)
 		if can_walk(spot) and shop.drop_spot_free(spot):
 			at = spot
 			break
@@ -565,17 +576,31 @@ func secondary() -> void:
 func current_step() -> Array:
 	return JOBS[job].route[stage]
 
+func kind() -> String:
+	return JOBS[job].get("kind","") if job >= 0 else ""
+
+func destination() -> Vector3:
+	var point: Vector3 = current_step()[0]
+	point.y = World.Hills.height(point)
+	return point
+
 func update_contract() -> void:
 	beacon.visible = job >= 0
 	truck.cargo.visible = job >= 0 and current_step()[3]
-	papers.visible = job >= 0 and current_step()[2]
+	papers.visible = job >= 0 and current_step()[2] and kind() != "rescue"
 	if job >= 0:
-		beacon.position = current_step()[0]
+		beacon.position = destination()
+	props.refresh(kind(),stage,beacon)
+	world.traffic.stranded.visible = kind() == "rescue" or world.traffic.recently_repaired
 
 func accept(index: int) -> bool:
 	if job != -1 or index < 0 or index >= JOBS.size() or truck.position.distance_to(World.DEPOT) > 13 or not shop.assembled():
 		return false
 	job = index
+	if kind() == "rescue":
+		world.traffic.recently_repaired = false
+	last_gate_position = truck.position
+	repair_time = 0
 	stage = 0
 	job_seconds = JOBS[job].get("seconds", 0)
 	update_contract()
@@ -595,11 +620,30 @@ func tick_contract(dt: float) -> void:
 		if job_seconds <= 0:
 			end_contract()
 			hud.toast("Срок доставки истёк. Новый заказ можно взять на складе.")
+			return
+	if kind() == "rally":
+		# Cross the plane between the two posts in route order and in the direction of travel.
+		var axis := Vector3.FORWARD if stage < 2 else Vector3.RIGHT
+		var goal := destination()
+		var before := (last_gate_position-goal).dot(axis)
+		var after := (truck.position-goal).dot(axis)
+		if driving and before < 0 and after >= 0 and truck.position.distance_to(last_gate_position) < 8:
+			var crossing := last_gate_position.lerp(truck.position,-before/(after-before))
+			if crossing.distance_to(goal) <= 3.6:
+				advance_stage()
+		last_gate_position = truck.position
+	if kind() == "rescue" and stage == 1:
+		work_on_engine(dt,down(KEY_E))
 
 func deliver() -> bool:
 	if job < 0:
 		return false
 	var step := current_step()
+	if kind() == "rally" or (kind() == "rescue" and stage == 1):
+		return false
+	if kind() == "taxi" and not driving:
+		hud.toast("Сядьте за руль и остановите пикап у пассажирской метки")
+		return false
 	if step[2]:
 		if driving or riding or hunter.position.distance_to(step[0]) >= 2.1:
 			hud.toast("Выйдите из транспорта и подойдите к документам")
@@ -607,6 +651,19 @@ func deliver() -> bool:
 	elif truck.position.distance_to(step[0]) > 8 or absf(truck.speed) > 1.0:
 		hud.toast("Остановите пикап у метки")
 		return false
+	advance_stage()
+	return true
+
+func work_on_engine(dt: float, pressing: bool) -> void:
+	if driving or riding or shop.held != -1 or hunter.position.distance_to(destination()) >= 2.1 or not pressing:
+		repair_time = 0
+		return
+	repair_time += dt
+	if repair_time >= 3:
+		repair_time = 0
+		advance_stage()
+
+func advance_stage() -> void:
 	if stage + 1 < JOBS[job].route.size():
 		stage += 1
 		update_contract()
@@ -616,9 +673,13 @@ func deliver() -> bool:
 		var reward: int = JOBS[job].reward
 		money += reward
 		completed += 1
+		if kind() == "rescue":
+			world.traffic.recently_repaired = true
+			world.traffic.rescue_motor.crank(true)
+		if kind() == "taxi":
+			props.leave(truck.to_global(Vector3(1.7,0,0)))
 		end_contract()
 		hud.toast("Заказ выполнен • +$%d" % reward)
-	return true
 
 func can_refuel() -> bool:
 	return not driving and not riding and not ignition and crank_left == 0 and absf(truck.speed) < 0.1 and hunter.position.distance_to(World.GAS) < 3.2 and truck.position.distance_to(World.GAS) <= 7.0
@@ -649,6 +710,7 @@ func fit(id: int) -> bool:
 	if not owned[id] or installed[id] or truck.position.distance_to(World.GARAGE) > 8 or ignition or crank_left > 0:
 		return false
 	installed[id] = true
+	shop.tuning.apply(installed)
 	if id == 5:
 		truck.paint(Color("#4b6955"))
 	save_game()
@@ -660,6 +722,8 @@ func update_hud() -> void:
 	for landmark in [[World.GARAGE, "РАЙОННЫЙ ГАРАЖ"], [World.DEPOT, "СКЛАД ПЕРЕВОЗОК"], [World.SHOP, "МАГАЗИН И СЕРВИС"], [World.GAS, "АЗС «СЕВЕР»"]]:
 		if position_on_map.distance_to(landmark[0]) < 22:
 			area = landmark[1]
+	if World.Hills.height(position_on_map) > 0.1:
+		area = "СОСНОВЫЙ ГРЕБЕНЬ"
 	var surface := "асфальт" if absf(position_on_map.x) < 5 else ("грунт" if absf(position_on_map.z - World.ROAD_Z) < 4 else "обочина")
 	hud.location.text = area
 	hud.details.text = "$%d  /  %s" % [money, "%d км/ч   •   %s" % [int(absf(truck.speed) * 3.6), surface] if driving else "Пешком"]
@@ -684,26 +748,30 @@ func update_hud() -> void:
 		hud.prompt.text += "   K   %s • ржавчина %d%%" % [Pickup.PANELS[panel_id], truck.rust.get(panel_id,100)]
 	if target == "moped":
 		hud.prompt.text = "F   Сесть на мопед"
-	if driving and job >= 0 and truck.position.distance_to(current_step()[0]) < 8:
-		hud.prompt.text = ("F   Выйти за документами" if current_step()[2] else "E   " + str(current_step()[1])) if absf(truck.speed) <= 1 else "Space   Остановиться у метки"
+	if driving and job >= 0 and truck.position.distance_to(destination()) < 8:
+		hud.prompt.text = ("F   Выйти к метке" if current_step()[2] else "E   " + str(current_step()[1])) if absf(truck.speed) <= 1 else "Space   Остановиться у метки"
+	if kind() == "rally" and driving and truck.position.distance_to(destination()) < 50:
+		hud.prompt.text = "Пройдите между флагами по ходу маршрута"
+	if kind() == "rescue" and stage == 1 and not driving and not riding and hunter.position.distance_to(destination()) < 2.1:
+		hud.prompt.text = "Удерживайте E   •   запуск %d%%" % int(repair_time/3*100) if shop.held == -1 else "Q   Освободить руки"
 	hud.crosshair.visible = not driving and not riding
 	hud.navigation.text = ""
-	var destination: Vector3
+	var goal: Vector3
 	var caption: String
 	if job >= 0:
-		destination = current_step()[0]
+		goal = destination()
 		caption = current_step()[1]
 		if JOBS[job].has("seconds"):
 			caption += " • %d с" % ceili(job_seconds)
 	elif shop.assembled():
-		destination = World.DEPOT
+		goal = World.DEPOT
 		caption = "Склад перевозок"
 	else:
 		hud.navigation.text = "Первая сборка  /  " + shop.missing()
 		return
-	var angle := wrapf(atan2(- (destination.x - position_on_map.x), - (destination.z - position_on_map.z)) - camera.rotation.y, -PI, PI)
+	var angle := wrapf(atan2(- (goal.x - position_on_map.x), - (goal.z - position_on_map.z)) - camera.rotation.y, -PI, PI)
 	var arrow := "↑" if absf(angle) < 0.26 else ("←" if angle > 0 else "→")
-	hud.navigation.text = "%s   %s   %d м" % [arrow, caption, position_on_map.distance_to(destination)]
+	hud.navigation.text = "%s   %s   %d м" % [arrow, caption, position_on_map.distance_to(goal)]
 
 func menu(which: String) -> void:
 	var captions := {"main": "Rusty Pickup Simulator", "pause": "Пауза", "confirm": "Начать заново?", "depot": "Доска заказов", "shop": "Запчасти и сервис", "upgrade": "Верстак тюнинга", "map": "Карта округа", "journal": "Журнал", "inventory": "Инвентарь", "settings": "Настройки", "station": "АЗС «Север»"}
@@ -774,6 +842,8 @@ func menu(which: String) -> void:
 			hud.button("Пополнить гаражные канистры • $45", refill_canisters, money < 45 or shop.canisters.min() >= 100)
 		"upgrade":
 			hud.paragraph("Заглушите мотор и оставьте пикап рядом с гаражом. Чтобы убрать ржавчину, освободите руки, наведитесь на окрашенную панель и нажимайте K.")
+			var clean := Pickup.PANELS.keys().all(func(id): return truck.rust.get(id,100) == 0)
+			hud.button("Кузов очищен" if clean else "Пескоструйная очистка всего кузова • $150", restore_body, clean or ignition or crank_left > 0 or money < 150 or truck.position.distance_to(World.GARAGE) > 8)
 			for i in Workshop.UPGRADES.size():
 				if owned[i]:
 					hud.button(Workshop.UPGRADES[i][0] + (" • установлено" if installed[i] else " • установить"), func(): if fit(i): menu("upgrade"), installed[i] or ignition or truck.position.distance_to(World.GARAGE) > 8)
@@ -786,7 +856,12 @@ func menu(which: String) -> void:
 				hud.paragraph("%s   •   $%d" % [entry.name, entry.reward])
 				for i in entry.route.size():
 					hud.paragraph("%s %s" % ["✓" if i < stage else ("→" if i == stage else "·"), entry.route[i][1]])
-				hud.paragraph("Подойдите пешком и нажмите E." if current_step()[2] else "Остановите пикап у метки и нажмите E.")
+				if kind() == "rally":
+					hud.paragraph("Проезжайте створы по порядку. На шоссе держитесь правой полосы, затем сверните на грунтовку к озеру.")
+				elif kind() == "rescue" and stage == 1:
+					hud.paragraph("С пусковым комплектом подойдите к передку универсала. Освободите руки и удерживайте E три секунды.")
+				else:
+					hud.paragraph("Подойдите пешком и нажмите E." if current_step()[2] else "Остановите пикап у метки и нажмите E.")
 				if entry.has("seconds"):
 					hud.paragraph("До конца рейса: %d с" % ceili(job_seconds))
 				hud.button("Отказаться от заказа", func(): end_contract(); menu("journal"))
@@ -832,6 +907,7 @@ func draw_map(control: Control) -> void:
 	for i in World.STOPS.size():
 		points.append([World.STOPS[i], World.STOP_NAMES[i]])
 	var font := ThemeDB.fallback_font
+	control.draw_string(font,map_point(Vector3(89,0,-347)) + Vector2(0,-12),"Сосновый гребень",HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("#d0c298"))
 	for point in points:
 		var p := map_point(point[0])
 		control.draw_line(p, Vector2(400, p.y), Color("#92826b"), 3)
@@ -892,6 +968,18 @@ func refill_canisters() -> void:
 	save_game()
 	menu("shop")
 
+func restore_body() -> void:
+	if ignition or crank_left > 0 or truck.position.distance_to(World.GARAGE) > 8 or money < 150:
+		return
+	if Pickup.PANELS.keys().all(func(id): return truck.rust.get(id,100) == 0):
+		return
+	for id in Pickup.PANELS:
+		truck.rust[id] = 0
+	money -= 150
+	truck.paint(Color("#4b6955") if installed[5] else Pickup.PAINT)
+	save_game()
+	menu("upgrade")
+
 func recover() -> void:
 	driving = false
 	riding = false
@@ -901,7 +989,7 @@ func recover() -> void:
 	crank_left = 0
 	truck.speed = 0
 	truck.position = World.GARAGE
-	truck.rotation.y = PI / 2
+	truck.rotation = Vector3(0,PI/2,0)
 	if moped.hits_pickup(moped.position, truck):
 		moped.reset()
 	truck.hood.rotation.x = 0 if shop.assembled() else 1.13
@@ -943,6 +1031,10 @@ func new_game() -> void:
 	clock = 0.19
 	owned.fill(false)
 	installed.fill(false)
+	shop.tuning.apply(installed)
+	props.goodbye = 0
+	world.traffic.recently_repaired = false
+	update_contract()
 	shop.paired = false
 	shop.inserted = 0
 	shop.bolts.fill(-1)
@@ -960,6 +1052,8 @@ func new_game() -> void:
 	shop.refresh()
 	begin()
 	recover()
+	world.traffic.restore([],[],truck,moped,hunter.position)
+	save_game()
 	hud.toast("Мопед у ворот готов к поездке. J • сборка двигателя, Tab • детали и жидкости")
 
 func pack(at: Vector3) -> Array:
@@ -974,7 +1068,7 @@ func save_game() -> void:
 	if not session:
 		return
 	var data := {
-		"version": 4, "rust": truck.rust, "stage": stage, "job_seconds": job_seconds, "beers": life.beers, "cigarettes": life.cigarettes, "bladder": life.bladder, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
+		"version": 5, "traffic": world.traffic.distances, "traffic_speeds": world.traffic.speeds, "rust": truck.rust, "stage": stage, "job_seconds": job_seconds, "beers": life.beers, "cigarettes": life.cigarettes, "bladder": life.bladder, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
 		"job": job, "completed": completed, "owned": owned, "installed": installed,
 		"paired": shop.paired, "inserted": shop.inserted, "bolts": shop.bolts, "reservoirs": shop.reservoirs, "canisters": shop.canisters, "held": shop.held,
 		"items": shop.loose_items().map(func(item): return pack(item.position)),
@@ -994,7 +1088,7 @@ func save_game() -> void:
 
 func load_game() -> bool:
 	var data = JSON.parse_string(FileAccess.get_file_as_string(save_path))
-	if not data is Dictionary or int(data.get("version", 0)) not in [1, 2, 3, 4]:
+	if not data is Dictionary or int(data.get("version", 0)) not in [1, 2, 3, 4, 5]:
 		hud.paragraph("Сохранение не удалось прочитать.")
 		return false
 	life.clear_action()
@@ -1040,17 +1134,24 @@ func load_game() -> bool:
 		items[i].position = unpack(saved_items[i], home) if i < saved_items.size() else home
 	shop.held = clampi(int(data.get("held", -1)), -5, Workshop.PARTS.size() - 1)
 	shop.refresh()
+	shop.tuning.apply(installed)
+	props.goodbye = 0
+	repair_time = 0
 	truck.paint(Color("#4b6955") if installed[5] else Pickup.PAINT)
 	truck.position = unpack(data.get("truck", []), World.GARAGE)
-	truck.rotation.y = data.get("truck_yaw", PI / 2)
+	truck.rotation = Vector3(0,data.get("truck_yaw", PI / 2),0)
+	truck.position.y = World.Hills.height(truck.position)
+	last_gate_position = truck.position
 	truck.speed = 0
 	truck.hood.rotation.x = 1.13 if data.get("hood", false) else 0
 	hunter.position = unpack(data.get("player", []), START)
+	hunter.position.y = World.Hills.height(hunter.position)
 	yaw = data.get("yaw", 0)
 	pitch = data.get("pitch", 0)
 	driving = data.get("driving", false)
 	moped.reset()
 	moped.position = unpack(data.get("moped", []), Moped.START)
+	moped.position.y = World.Hills.height(moped.position)
 	moped.rotation.y = data.get("moped_yaw", PI / 2)
 	moped.beam.visible = data.get("moped_light", false)
 	riding = not driving and data.get("riding", false)
@@ -1061,5 +1162,6 @@ func load_game() -> bool:
 	crank_left = 0
 	lift = 0
 	jump_speed = 0
+	world.traffic.restore(data.get("traffic",[]),data.get("traffic_speeds",[]),truck,moped,hunter.position)
 	update_contract()
 	return true

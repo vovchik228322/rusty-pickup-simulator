@@ -44,7 +44,7 @@ func update_dial() -> void:
 
 func reset() -> void:
 	position = START
-	rotation.y = PI / 2
+	rotation = Vector3(0,PI/2,0)
 	stop()
 	beam.hide()
 
@@ -76,6 +76,8 @@ func ride(dt: float, throttle: float, turn: float, brake: bool, pickup: Node3D) 
 	else:
 		position = next
 		rotation.y = angle
+		position.y = preload("res://highlands.gd").height(position)
+		rotation.x = atan(preload("res://highlands.gd").grade(position,forward))
 	frame.rotation.z = lerpf(frame.rotation.z, -steering * minf(speed * 0.027, 0.31), minf(dt * 8.0, 1))
 	fork.rotation.y = -steering * 0.46
 	wheel_front.rotate_x(-speed * dt / 0.28)

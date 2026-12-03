@@ -132,6 +132,10 @@ func drive(dt: float, throttle: float, turn: float, braking: bool, torque: float
 		speed = move_toward(speed, target, dt * torque * terrain)
 	else:
 		speed = move_toward(speed, 0, dt * resistance)
+	var forward_ground := Vector3(-sin(rotation.y),0,-cos(rotation.y))
+	var slope := preload("res://highlands.gd").grade(position,forward_ground)
+	if not braking and absf(speed) > 0.12:
+		speed -= 4.2 * slope * dt
 	rotation.y -= steering * clampf(speed / 5.5, -0.75, 1.0) * (1.48 - clampf(absf(speed) / 48, 0, 0.67)) * lerpf(terrain, 1.0, grip) * dt
 	var next := position - transform.basis.z * speed * dt
 	var forward := -transform.basis.z
@@ -145,6 +149,9 @@ func drive(dt: float, throttle: float, turn: float, braking: bool, torque: float
 		return damaging
 	odometer += position.distance_to(next)
 	position = next
+	position.y = preload("res://highlands.gd").height(position)
+	rotation.x = atan(slope)
+	rotation.z = atan(preload("res://highlands.gd").grade(position,Vector3.RIGHT.rotated(Vector3.UP,rotation.y)))
 	for hub in front_wheels:
 		hub.rotation.y = -steering * 0.47
 	for tire in wheels:

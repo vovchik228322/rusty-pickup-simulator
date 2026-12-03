@@ -26,10 +26,14 @@ const UPGRADES := [
 	["Усиленные тормоза", 540, "Тормозное усилие +55%"],
 	["Большой радиатор", 480, "Медленнее греется под нагрузкой"],
 	["Турбокомпрессор", 1050, "Разгон +55%, выше расход топлива"],
-	["Окраска «Хвойная»", 320, "Меняет цвет кузова"]
+	["Окраска «Хвойная»", 320, "Меняет цвет кузова"],
+	["Блок экономичного зажигания", 710, "Расход топлива ниже на 18%"],
+	["Равнодлинный выпуск 4–1", 860, "Тяга выше на 20%"],
+	["Масляный охладитель", 590, "Рабочая температура ниже на 9 °C"]
 ]
 
 const EngineParts := preload("res://engine_parts.gd")
+var tuning := preload("res://engine_tuning.gd").new()
 var models := EngineParts.new()
 var locator: MeshInstance3D
 var world
@@ -72,6 +76,7 @@ func build(map, vehicle, camera: Camera3D) -> void:
 		fitted.append(component(vehicle, mount, i))
 		carried.append(component(camera, Vector3(0.43, -0.32, -0.71), i))
 		carried.back().scale = Vector3.ONE*0.67
+	tuning.build(self)
 	for parent in [bench[2],carried[2]]:
 		kit_pistons.append(component(parent,EngineParts.MOUNTS[3]-EngineParts.MOUNTS[2],3))
 	locator = MeshInstance3D.new()
@@ -132,9 +137,9 @@ func return_items() -> void:
 
 func drop_spot_free(at: Vector3) -> bool:
 	for item in loose_items():
-		if item.visible and item.global_position.y < 0.3:
+		if item.visible and item.global_position.y < world.Hills.height(item.global_position) + 0.3:
 			var base: Vector3 = item.global_position.slide(Vector3.UP)
-			if base.distance_to(at) < 0.37:
+			if base.distance_to(at.slide(Vector3.UP)) < 0.37:
 				return false
 	return true
 

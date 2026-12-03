@@ -16,5 +16,16 @@ const LIST := [
 		[World.SHOP + Vector3(3,0,-2), "Сервис • забрать акт пешком", true, false],
 		[World.DEPOT + Vector3(-3,0,-2), "Склад • передать акт пешком", true, false]]},
 	{"name": "Срочно • фильтры для АЗС", "reward": 980, "seconds": 90, "route": [
-		[World.GAS + Vector3(-4,0,1), "АЗС «Север» • доставить фильтры", false, true]]}
+		[World.GAS + Vector3(-4,0,1), "АЗС «Север» • доставить фильтры", false, true]]},
+	{"name": "Попутчица • последняя электричка", "kind": "taxi", "reward": 1250, "route": [
+		[World.GAS + Vector3(5,0,4), "АЗС • посадить попутчицу", false, false],
+		[World.STOPS[2], "Причал • высадить пассажирку", false, false]]},
+	{"name": "Грунтовый спринт • Сосновый гребень", "kind": "rally", "seconds": 115, "reward": 1850, "route": [
+		[Vector3(2.45,0,-225), "Створ 1/4 • шоссе", false, false],
+		[Vector3(2.45,0,-340), "Створ 2/4 • поворот к озеру", false, false],
+		[Vector3(85,0,-347), "Створ 3/4 • первый гребень", false, false],
+		[Vector3(225,0,-347), "Створ 4/4 • финиш на спуске", false, false]]},
+	{"name": "Техпомощь • мотор заглох", "kind": "rescue", "reward": 1450, "route": [
+		[World.SHOP + Vector3(3,0,-2), "Сервис • взять пусковой комплект", true, false],
+		[Vector3(-8,0,-311.9), "Обочина • запустить универсал", true, false]]}
 ]
