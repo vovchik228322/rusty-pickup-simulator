@@ -58,9 +58,7 @@ func vehicle(tone: Color, wagon: bool) -> Node3D:
 			world.box(car,Vector3(sx*0.928,0.955,z),Vector3(0.025,0.03,0.14),Color("#363d39"))
 		world.box(car,Vector3(sx*0.67,0.78,-2.066),Vector3(0.32,0.16,0.09),Color("#f9e3b2"))
 		world.box(car,Vector3(sx*0.68,0.79,2.044),Vector3(0.25,0.14,0.08),Color("#9a352d"))
-	var glass := StandardMaterial3D.new()
-	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass.albedo_color = Color(0.56,0.77,0.80,0.19)
+	var glass: ShaderMaterial = world.surfaces.glass(true)
 	var wind: MeshInstance3D = world.box(car,Vector3(0,1.29,-0.73),Vector3(1.40,0.67,0.024),Color.WHITE)
 	wind.rotation.x = 0.64
 	wind.material_override = glass
@@ -112,7 +110,11 @@ func work_pickup(color: Color) -> Node3D:
 		if panel is MeshInstance3D:
 			for i in panel.mesh.get_surface_count():
 				if panel.mesh.surface_get_material(i).resource_name == "Truck enamel":
-					panel.set_surface_override_material(i,world.surfaces.paint(color))
+					var enamel: ShaderMaterial = world.surfaces.paint(color).duplicate()
+					enamel.set_shader_parameter("panel_offset",panel.position)
+					panel.set_surface_override_material(i,enamel)
+				elif panel.mesh.surface_get_material(i).resource_name == "Pale windscreen":
+					panel.set_surface_override_material(i,world.surfaces.glass(false))
 	rider(car,Vector3(-0.42,0.98,0.14),Color("#855c49"),true)
 	car.set_meta("half_length",2.50)
 	car.set_meta("wheels",[car.get_node("FrontL"),car.get_node("FrontR"),car.get_node("RearL"),car.get_node("RearR")])

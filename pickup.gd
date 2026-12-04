@@ -52,6 +52,8 @@ func build(map) -> void:
 					count = child.mesh.surface_get_array_len(surface)
 				var end_face := first_face + count / 3
 				var original: Material = child.mesh.surface_get_material(surface)
+				if original and original.resource_name == "Pale windscreen":
+					child.set_surface_override_material(surface,world.surfaces.glass(false))
 				if original and original.resource_name == "Truck enamel":
 					if not paint_surfaces.has(child):
 						paint_surfaces[child] = []
@@ -98,6 +100,7 @@ func pivot(at: Vector3, parent: Node3D = null) -> Node3D:
 func paint(color: Color) -> void:
 	for panel_mesh in paint_surfaces:
 		var enamel: ShaderMaterial = world.surfaces.paint(color).duplicate()
+		enamel.set_shader_parameter("panel_offset",panel_mesh.position)
 		enamel.set_shader_parameter("rust_remaining", rust.get(str(panel_mesh.name), 100) / 100.0)
 		for surface in paint_surfaces[panel_mesh]:
 			panel_mesh.set_surface_override_material(surface, enamel)

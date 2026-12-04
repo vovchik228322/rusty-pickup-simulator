@@ -68,7 +68,7 @@ func _ready() -> void:
 	hunter.position = START
 	add_child(camera)
 	camera.current = true
-	camera.far = 1500
+	camera.far = 2700
 	camera.fov = 78
 	add_child(shop)
 	shop.build(world, truck, camera)
@@ -838,7 +838,7 @@ func menu(which: String) -> void:
 			hud.button("Коробка передач • " + ("механическая (Z / R)" if manual else "автоматическая"), func(): manual = not manual; menu("settings"))
 			var channel := AudioServer.get_bus_index("Master")
 			hud.button("Звук • " + ("выключен" if AudioServer.is_bus_mute(channel) else "включён"), func(): AudioServer.set_bus_mute(channel, not AudioServer.is_bus_mute(channel)); menu("settings"))
-			hud.button("Дальность видимости • %d м" % int(camera.far), func(): camera.far = 750 if camera.far > 1000 else 1500; menu("settings"))
+			hud.button("Дальность видимости • %d м" % int(camera.far), func(): camera.far = 750 if camera.far > 1000 else 2700; menu("settings"))
 			hud.paragraph("WASD — движение · Мышь — обзор · Shift — бег · Ctrl — присесть · Space — прыжок или ручник\nE / ЛКМ — действие · Q — положить предмет на землю · ПКМ — ослабить крепление · F — кабина · I — зажигание\nK — зачистить панель в гараже · L — фары · H — сигнал · Z / R — передачи · J — журнал · Tab — инвентарь · M — карта")
 			hud.button("Назад", func(): menu("pause" if session else "main"))
 		"depot":

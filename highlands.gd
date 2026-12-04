@@ -165,7 +165,12 @@ static func build_tile(world, x0: int, z0: int, materials: Array) -> void:
 
 static func build(world) -> void:
 	initialize_grid()
-	var materials := [world.material(Color("#747d4e")),world.material(Color("#4c5151")),world.material(Color("#a78d60"))]
+	var lane := ShaderMaterial.new()
+	lane.shader = preload("res://assets/gravel_lane.gdshader")
+	lane.set_shader_parameter("gravel",preload("res://assets/materials/field_soil.jpg"))
+	lane.set_shader_parameter("variation",preload("res://assets/materials/cloud_layers.jpg"))
+	lane.set_shader_parameter("center_z",ROAD_Z)
+	var materials := [world.surfaces.meadow(),world.material(Color("#4c5151")),lane]
 	for j in range(0,zs.size()-1,TILE_CELLS):
 		for i in range(0,xs.size()-1,TILE_CELLS):
 			build_tile(world,i,j,materials)
@@ -186,12 +191,4 @@ static func build(world) -> void:
 			continue
 		at.y = height(at)
 		var tall := rng.randf_range(3.2,6.6)
-		var trunk: MeshInstance3D = world.cylinder(grove,at+Vector3.UP*tall*0.27,0.15,0.11,tall*0.54,Color("#604c3a"),8)
-		var trunk_shape := CylinderShape3D.new()
-		trunk_shape.radius = 0.15
-		trunk_shape.height = tall*0.54
-		world.add_surface_collision(trunk,trunk_shape)
-		world.obstacles.append(Rect2(at.x-0.15,at.z-0.15,0.30,0.30))
-		var green := Color("#445d43").lightened(rng.randf_range(0,0.11))
-		for tier in 3:
-			world.cylinder(grove,at+Vector3.UP*tall*(0.47+tier*0.16),tall*(0.23-tier*0.04),0.02,tall*0.41,green.lightened(tier*0.045),8)
+		world.scenery.plant(grove,at,tall,world,0.15,1.0+rng.randf_range(0,0.11))

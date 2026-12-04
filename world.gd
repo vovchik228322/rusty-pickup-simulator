@@ -16,7 +16,9 @@ var obstacles: Array[Rect2] = []
 var rng := RandomNumberGenerator.new()
 var materials := {}
 var surfaces := preload("res://surfaces.gd").new()
-var sky_material := ProceduralSkyMaterial.new()
+var scenery := preload("res://scenery.gd").new()
+var sky_material := ShaderMaterial.new()
+var last_light := -2.0
 var ambient: Environment
 var sunlight: DirectionalLight3D
 
@@ -91,13 +93,56 @@ func blocked(at: Vector3, radius: float) -> bool:
 			return true
 	return false
 
+# Window trim and glazing are scenery. The supporting wall supplies the collision.
+func facade_window(parent: Node3D, at: Vector3, width: float, height: float, facing := 0.0) -> void:
+	var frame := Node3D.new()
+	parent.add_child(frame)
+	frame.position = at
+	frame.rotation.y = facing
+	var trim := Color("#b4ad95")
+	box(frame,Vector3(0,0,0.035),Vector3(width,height,0.065),Color("#353e3c"))
+	for side in [-1,1]:
+		box(frame,Vector3(side*width*0.5,0,0.095),Vector3(0.08,height,0.12),trim)
+		box(frame,Vector3(0,side*height*0.5,0.095),Vector3(width+0.12,0.09,0.12),trim)
+	# Slats behind the glazing give the window depth in direct sunlight.
+	for i in 4:
+		var slat := box(frame,Vector3(0,height*(0.39-i*0.085),0.076),Vector3(width-0.09,0.046,0.015),Color("#747b70"))
+		slat.rotation.x = -0.22
+	var lite := box(frame,Vector3(0,0,0.11),Vector3(width-0.07,height-0.07,0.009),Color.WHITE)
+	lite.material_override = surfaces.glass(true)
+	lite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	box(frame,Vector3(0,0,0.13),Vector3(0.045,height,0.055),trim)
+	box(frame,Vector3(0,-height*0.5,0.14),Vector3(width+0.19,0.07,0.24),trim)
+
 func building(at: Vector3, name_text: String, color: Color) -> void:
-	solid(at + Vector3(0, 2, 0), Vector3(13, 4, 9), color)
-	box(self, at + Vector3(0, 4.13, 0), Vector3(14, 0.3, 10), Color("#353837"))
-	box(self, at + Vector3(0, 1.05, 4.53), Vector3(1.7, 2.1, 0.12), Color("#303735"))
-	for x in [-4, 4]:
-		box(self, at + Vector3(x, 2.04, 4.54), Vector3(2.5, 1.3, 0.12), Color("#a3cacf"))
-	placard(self, at + Vector3(0, 3.25, 4.61), name_text, 0.019)
+	var shell := box(self, at + Vector3(0,2,0),Vector3(13,4,9),color)
+	obstacles.append(Rect2(at.x-6.5,at.z-4.5,13,9))
+	var siding := ShaderMaterial.new()
+	siding.shader = preload("res://assets/clapboard.gdshader")
+	siding.set_shader_parameter("paint",color)
+	siding.set_shader_parameter("timber",preload("res://assets/materials/timber.jpg"))
+	shell.material_override = siding
+	var details := Node3D.new()
+	add_child(details)
+	details.position = at
+	var gable := MeshInstance3D.new()
+	var prism := PrismMesh.new()
+	prism.size = Vector3(9,1.42,13)
+	gable.mesh = prism
+	gable.position.y = 4.71
+	gable.rotation.y = PI/2
+	gable.material_override = siding
+	details.add_child(gable)
+	for side in [-1,1]:
+		var roof := box(details,Vector3(0,4.67,side*2.41),Vector3(13.75,0.16,5.13),Color("#474b45"))
+		roof.rotation.x = side*atan(1.42/4.5)
+	box(details,Vector3(0,5.46,0),Vector3(13.79,0.12,0.25),Color("#585951"))
+	box(details,Vector3(0,1.05,4.55),Vector3(1.7,2.1,0.12),Color("#373e37"))
+	box(details,Vector3(0.62,0.99,4.66),Vector3(0.14,0.035,0.09),Color("#aab0a6"))
+	for x in [-4,4]:
+		facade_window(details,Vector3(x,2.04,4.50),2.5,1.3)
+	if not name_text.is_empty():
+		placard(details,Vector3(0,3.25,4.61),name_text,0.019)
 
 func gas_station() -> void:
 	var teal := Color("#21675d")
@@ -109,8 +154,8 @@ func gas_station() -> void:
 		box(self, GAS + Vector3(x*0.65,4.42,0), Vector3(0.16,0.04,3.8), Color("#fff3c9"))
 	solid(GAS + Vector3(9,1.35,-4), Vector3(5,2.7,4.6), cream)
 	box(self, GAS + Vector3(9,2.78,-4), Vector3(5.4,0.20,5), teal)
-	box(self, GAS + Vector3(6.48,1.54,-4.65), Vector3(0.04,0.95,2.3), Color("#426166"))
-	box(self, GAS + Vector3(6.38,1.01,-4.65), Vector3(0.36,0.09,2.5), red)
+	facade_window(self,GAS + Vector3(6.50,1.54,-4.65),2.3,0.95,-PI/2)
+	box(self, GAS + Vector3(6.31,1.01,-4.65), Vector3(0.36,0.09,2.5), red)
 	placard(self, GAS + Vector3(6.46,2.29,-4.65), "КАССА", 0.006, -PI/2)
 	for z in [-3.6, 3.6]:
 		solid(GAS + Vector3(0, 2.3, z), Vector3(0.26, 4.6, 0.26), teal)
@@ -148,18 +193,16 @@ func build() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = Sky.new()
+	sky_material.shader = preload("res://assets/county_sky.gdshader")
+	sky_material.set_shader_parameter("cloud_map",preload("res://assets/materials/cloud_layers.jpg"))
+	env.sky.radiance_size = Sky.RADIANCE_SIZE_128
 	env.sky.sky_material = sky_material
-	sky_material.sky_curve = 0.17
-	sky_material.sun_angle_max = 4
-	sky_material.sky_top_color = Color("#628baf")
-	sky_material.sky_horizon_color = Color("#d3cbb3")
-	env.background_color = Color("#a5c3c4")
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#dbeced")
-	env.ambient_light_energy = 0.73
+	env.ambient_light_color = Color("#bbcbd8")
 	env.fog_enabled = true
-	env.fog_light_color = Color("#a5c3c4")
-	env.fog_density = 0.0014
+	env.fog_sky_affect = 0.08
+	env.fog_density = 0.00072
 	ambient = env
 	sky.environment = env
 	add_child(sky)
@@ -170,7 +213,8 @@ func build() -> void:
 	add_child(sun)
 	sunlight = sun
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 56.0
+	sun.directional_shadow_max_distance = 66.0
+	update_daylight(0.19)
 	Hills.build(self)
 	for x in [-4.6, 4.6]:
 		box(self, Vector3(x, 0.006, -42), Vector3(0.10, 0.012, 1120), Color("#b4b1a1"))
@@ -271,18 +315,8 @@ func build() -> void:
 			continue
 		p.y = Hills.height(p)
 		var tall := rng.randf_range(4, 9)
-		var trunk := cylinder(trees, p + Vector3(0, tall * 0.28, 0), 0.24, 0.17, tall * 0.56, Color("#604c3a"), 6)
-		var trunk_shape := CylinderShape3D.new()
-		trunk_shape.radius = 0.22
-		trunk_shape.height = tall * 0.56
-		add_surface_collision(trunk, trunk_shape)
-		for j in 3:
-			cylinder(trees, p + Vector3(0, tall * (0.50 + j * 0.17), 0), tall * (0.26 - j * 0.045), 0.06, tall * 0.45, Color("#405e48").lightened(j * 0.055), 6)
-		obstacles.append(Rect2(p.x - 0.24, p.z - 0.24, 0.48, 0.48))
-	for i in 28:
-		var angle := TAU * i / 28.0
-		var p := Vector3(cos(angle) * 1240, 0, sin(angle) * 1240)
-		cylinder(self, p, rng.randf_range(115, 245), 5, rng.randf_range(80, 260), Color("#758583"), 6)
+		scenery.plant(trees,p,tall,self,0.22)
+	scenery.horizon(self)
 
 	add_grass()
 	add_child(traffic)
@@ -344,12 +378,13 @@ func add_grass() -> void:
 
 func update_daylight(clock: float) -> void:
 	var daylight := clampf(0.52 + sin(clock * TAU) * 0.68, 0.08, 1)
-	var sky := Color("#343c55").lerp(Color("#a5c3c4"), daylight)
-	if absf(sky_material.sky_horizon_color.r - sky.r)>0.008:
-		sky_material.sky_horizon_color = sky
-		sky_material.sky_top_color = Color("#19223d").lerp(Color("#6588a9"), daylight)
-	ambient.background_color = sky
-	ambient.fog_light_color = sky
-	ambient.ambient_light_energy = lerpf(0.34, 0.73, daylight)
-	sunlight.light_energy = lerpf(0.04, 1.05, daylight)
-	sunlight.rotation_degrees.x = -15 - daylight * 36
+	if absf(daylight-last_light) < 0.006:
+		return
+	last_light = daylight
+	sky_material.set_shader_parameter("daylight",daylight)
+	ambient.fog_light_color = Color("#283042").lerp(Color("#b1c2ca"),daylight)
+	ambient.background_color = ambient.fog_light_color
+	ambient.ambient_light_energy = lerpf(0.22,0.43,daylight)
+	sunlight.light_color = Color("#eaa575").lerp(Color("#fff2db"),daylight)
+	sunlight.light_energy = lerpf(0.025,0.88,daylight)
+	sunlight.rotation_degrees.x = -12-daylight*38

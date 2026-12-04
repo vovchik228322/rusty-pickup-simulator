@@ -6,7 +6,7 @@ const KINDS := {
 	"#747d4e": "grass", "#4c5151": "asphalt", "#827966": "dirt",
 	"#a78d60": "dirt", "#a39476": "dirt", "#797873": "concrete",
 	"#726153": "boards", "#82745e": "boards", "#927657": "wood",
-	"#a18157": "wood", "#353837": "roof", "#474b45": "roof",
+	"#916b48": "wood", "#a18157": "wood", "#353837": "roof", "#474b45": "roof",
 	# steel, machined aluminium and cast engine iron
 	"#aab0a6": "steel", "#565c57": "steel", "#956347": "steel",
 	"#272c2a": "rubber", "#9b9c8b": "steel"
@@ -26,13 +26,36 @@ const FINISHES := {
 var textures := {}
 var paints := {}
 
+var glazing := {}
+var meadow_material: ShaderMaterial
+
+func glass(closed: bool, cut := false) -> ShaderMaterial:
+	var key := int(closed) + 2*int(cut)
+	if not glazing.has(key):
+		var coating := ShaderMaterial.new()
+		coating.shader = preload("res://assets/glazing.gdshader")
+		coating.set_shader_parameter("closed_sheet",closed)
+		coating.set_shader_parameter("cut_edges",cut)
+		glazing[key] = coating
+	return glazing[key]
+
+func meadow() -> ShaderMaterial:
+	if not meadow_material:
+		meadow_material = ShaderMaterial.new()
+		meadow_material.shader = preload("res://assets/meadow.gdshader")
+		meadow_material.set_shader_parameter("turf",FINISHES.grass[0])
+		meadow_material.set_shader_parameter("turf_normal",FINISHES.grass[1])
+		meadow_material.set_shader_parameter("soil",preload("res://assets/materials/field_soil.jpg"))
+		meadow_material.set_shader_parameter("variation",preload("res://assets/materials/cloud_layers.jpg"))
+	return meadow_material
+
 func paint(color: Color) -> ShaderMaterial:
 	if not paints.has(color):
 		var result := ShaderMaterial.new()
 		result.shader = PAINT_SHADER
 		result.set_shader_parameter("paint", color)
 		result.set_shader_parameter("wear", 0.35 if color.g > color.r else 1.0)
-		result.set_shader_parameter("patina", tile("paint"))
+		result.set_shader_parameter("patina", preload("res://assets/materials/enamel_wear.png"))
 		paints[color] = result
 	return paints[color]
 
@@ -76,10 +99,6 @@ func tile(kind: String) -> ImageTexture:
 			var grain := rng.randf()
 			var tone := 0.70 + n * 0.24 + grain * 0.09
 			match kind:
-				"paint":
-					var scratch := grain if posmod(y + x / 5, 37) == 0 else grain * 0.6
-					image.set_pixel(x, y, Color(n, grain, scratch))
-					continue
 				"grass":
 					tone = 0.57 + n * 0.42 + grain * 0.10
 				"asphalt", "dirt":

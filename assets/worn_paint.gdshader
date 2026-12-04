@@ -1,48 +1,45 @@
 shader_type spatial;
 
-uniform vec4 paint : source_color = vec4(0.55, 0.26, 0.16, 1.0);
-uniform vec4 corrosion : source_color = vec4(0.32, 0.15, 0.08, 1.0);
+uniform vec4 paint : source_color = vec4(0.55,0.26,0.16,1.0);
+uniform vec4 corrosion : source_color = vec4(0.42,0.23,0.12,1.0);
 uniform float rust_remaining = 1.0;
 uniform float wear = 1.0;
-uniform sampler2D patina : repeat_enable, filter_linear_mipmap;
+uniform vec3 panel_offset;
+uniform sampler2D patina : repeat_enable, filter_linear_mipmap_anisotropic;
 varying vec3 surface_position;
 varying vec3 surface_normal;
 
 void vertex() {
-	surface_position = VERTEX;
+	surface_position = VERTEX + panel_offset;
 	surface_normal = NORMAL;
 }
 
 void fragment() {
 	vec3 axis = abs(normalize(surface_normal));
-	vec2 sample_position = axis.x > 0.5 ? surface_position.zy :
-		(axis.y > 0.5 ? surface_position.xz : surface_position.xy);
-	vec3 grain = texture(patina, sample_position * 3.1 + vec2(0.39, 0.68)).rgb;
-	float stain = texture(patina, sample_position * 0.83 + vec2(0.27,0.18)).r;
-	vec2 uv_edge = min(fract(UV),1.0-fract(UV));
-	float seam = exp(-min(uv_edge.x,uv_edge.y)*32.0);
-	float damage = grain.r * 0.42 + stain * 0.60 + seam * 0.125 + (grain.g - 0.5) * 0.05;
-	damage += (1.0-wear)*-0.18;
-	float rust = smoothstep(0.59, 0.72, damage + seam * 0.06 - (1.0-rust_remaining)*0.20) * rust_remaining;
-	float primer = smoothstep(0.53,0.63,damage) * (1.0-rust) * rust_remaining;
-	float bare = smoothstep(0.81, 0.93, grain.b) * (1.0 - rust);
-	ALBEDO = mix(paint.rgb * (0.73 + grain.g * 0.47), corrosion.rgb * (0.5 + grain.g * 0.80), rust);
-	ALBEDO = mix(ALBEDO, vec3(0.29,0.24,0.18), primer*0.52);
-	ALBEDO = mix(ALBEDO, vec3(0.35, 0.32, 0.27), bare * 0.45);
-	float streak = texture(patina, sample_position * vec2(5.5, 0.35)).r;
-	float grit = texture(patina, sample_position * 13.0).g;
-	float scuff = smoothstep(0.84,0.98,texture(patina,sample_position*vec2(0.8,5.0)).b);
-	ALBEDO = mix(ALBEDO,vec3(0.31,0.29,0.23),scuff*0.52);
-	ALBEDO *= 1.0 - 0.14 * smoothstep(0.49,0.75,streak) * (1.0-axis.y);
-	float polish = smoothstep(0.24,0.78,grain.g);
-	SPECULAR = mix(0.72,0.23,rust);
-	ROUGHNESS = mix(0.32 + 0.24 * polish, 0.95, rust);
-	METALLIC = mix(0.28 + bare*0.38,0.02,rust);
-	CLEARCOAT = (1.0-rust)*(1.0-primer)*0.63;
-	CLEARCOAT_ROUGHNESS = 0.21 + 0.11*stain;
+	vec3 p = surface_position;
+	vec2 uv = axis.x > 0.5 ? p.zy : (axis.y > 0.5 ? p.xz : p.xy);
+	vec3 grain = texture(patina,uv*1.65).rgb;
+	float island = texture(patina,uv*0.49+vec2(0.21,0.67)).r;
+	// Water collects on the rockers and spray reaches the lips of the wheel arches.
+	float sill = 1.0-smoothstep(0.55,1.18,p.y);
+	vec2 wheel = vec2(abs(p.z+0.02)-1.52,p.y-0.45);
+	float arch = 1.0-smoothstep(0.035,0.16,abs(length(wheel)-0.50));
+	float exposure = axis.x*(0.13*sill+0.12*arch);
+	float damage = 0.65*island+0.35*grain.r+exposure-0.12*(1.0-wear);
+	float threshold = mix(1.10,0.622,rust_remaining);
+	float rust = smoothstep(threshold,threshold+0.041,damage)*rust_remaining;
+	float flake = smoothstep(threshold-0.022,threshold,damage)*rust_remaining;
+	float scratch = grain.b*(1.0-rust);
+	vec3 enamel = paint.rgb*(0.92+0.12*island);
+	vec3 patina_color = corrosion.rgb*mix(vec3(0.32,0.29,0.24),vec3(1.24,0.92,0.67),grain.g);
+	ALBEDO = mix(mix(enamel,vec3(0.19,0.16,0.13),flake*0.68),patina_color,rust);
+	ALBEDO = mix(ALBEDO,vec3(0.30,0.28,0.24),scratch*0.46);
+	ROUGHNESS = mix(0.35+0.12*island,0.82+0.14*grain.g,rust);
+	METALLIC = mix(0.07+scratch*0.5,0.02,rust);
+	SPECULAR = mix(0.56,0.25,rust);
 	vec3 dp = dFdx(VERTEX), dq = dFdy(VERTEX);
 	vec3 u = cross(dq,NORMAL), v = cross(NORMAL,dp);
-	float h = grit*(0.00006+rust*0.00042);
+	float h = (grain.g-0.5)*(0.000035+rust*0.0012);
 	float det = dot(dp,u);
 	NORMAL = normalize(NORMAL-sign(det)*(dFdx(h)*u+dFdy(h)*v)/max(abs(det),0.000001));
 }
