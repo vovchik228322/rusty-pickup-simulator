@@ -63,6 +63,7 @@ func build(map) -> void:
 				first_face = end_face
 	for wheel_name in ["FrontL","FrontR","RearL","RearR"]:
 		var tire: Node3D = model.get_node(wheel_name)
+		world.surfaces.dress_tyre(tire,0.425)
 		var hub := pivot(tire.position)
 		tire.reparent(hub, true)
 		wheels.append(tire)

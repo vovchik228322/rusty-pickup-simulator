@@ -116,6 +116,8 @@ func work_pickup(color: Color) -> Node3D:
 				elif panel.mesh.surface_get_material(i).resource_name == "Pale windscreen":
 					panel.set_surface_override_material(i,world.surfaces.glass(false))
 	rider(car,Vector3(-0.42,0.98,0.14),Color("#855c49"),true)
+	for wheel in ["FrontL","FrontR","RearL","RearR"]:
+		world.surfaces.dress_tyre(car.get_node(wheel),0.425)
 	car.set_meta("half_length",2.50)
 	car.set_meta("wheels",[car.get_node("FrontL"),car.get_node("FrontR"),car.get_node("RearL"),car.get_node("RearR")])
 	return car

@@ -23,6 +23,15 @@ void sky() {
 	float cover = smoothstep(0.27,0.78,clouds.r) * smoothstep(-0.02,0.16,h);
 	vec3 cloud = mix(vec3(0.36,0.44,0.52),vec3(0.95,0.95,0.90),smoothstep(0.24,0.73,clouds.g));
 	cloud *= mix(vec3(1.0),warm,0.38*low_sun);
+	float twilight = 1.0-smoothstep(0.08,0.36,abs(daylight-0.44));
+	sky_value += vec3(0.27,0.09,0.022)*twilight*pow(1.0-clamp(h,0.0,1.0),5.0)*(0.22+0.78*sun);
+	// A fixed direction on the sky sphere keeps the moon in the same place in reflections.
+	vec3 moon_dir = normalize(vec3(-0.49,0.36,0.78));
+	float moon_angle = length(d-moon_dir);
+	float disc = 1.0-smoothstep(0.016,0.0178,moon_angle);
+	float phase = smoothstep(0.012,0.017,length(d-normalize(moon_dir+vec3(0.011,0.002,0.006))));
+	float moonlight = 1.0-smoothstep(0.13,0.45,daylight);
+	sky_value += vec3(0.75,0.83,0.93)*moonlight*(disc*(0.14+0.86*phase)+0.075*exp(-18.0*moon_angle));
 	sky_value = mix(sky_value,mix(night*1.38,cloud,daylight),cover*0.94);
 	sky_value += warm*(1.0-cover)*daylight*2.8*smoothstep(0.99992,0.99998,sun);
 	COLOR = mix(mix(vec3(0.022,0.027,0.026),vec3(0.11,0.14,0.105),daylight),sky_value,smoothstep(-0.13,0.025,d.y));

@@ -26,8 +26,21 @@ const FINISHES := {
 var textures := {}
 var paints := {}
 
+var tyres := {}
 var glazing := {}
 var meadow_material: ShaderMaterial
+
+func dress_tyre(node: MeshInstance3D, radius: float) -> void:
+	if not tyres.has(radius):
+		var tyre := ShaderMaterial.new()
+		tyre.shader = preload("res://assets/sidewall.gdshader")
+		tyre.set_shader_parameter("tyre_radius",radius)
+		tyre.set_shader_parameter("stamp",preload("res://assets/materials/tyre_stamp.png"))
+		tyre.set_shader_parameter("rubber_grain",preload("res://assets/materials/enamel_wear.png"))
+		tyres[radius] = tyre
+	for i in node.mesh.get_surface_count():
+		if node.mesh.surface_get_material(i).resource_name == "Tyre rubber":
+			node.set_surface_override_material(i,tyres[radius])
 
 func glass(closed: bool, cut := false) -> ShaderMaterial:
 	var key := int(closed) + 2*int(cut)
@@ -45,6 +58,8 @@ func meadow() -> ShaderMaterial:
 		meadow_material.shader = preload("res://assets/meadow.gdshader")
 		meadow_material.set_shader_parameter("turf",FINISHES.grass[0])
 		meadow_material.set_shader_parameter("turf_normal",FINISHES.grass[1])
+		meadow_material.set_shader_parameter("soil_normal",preload("res://assets/materials/field_soil_n.png"))
+		meadow_material.set_shader_parameter("response",preload("res://assets/materials/surface_response.jpg"))
 		meadow_material.set_shader_parameter("soil",preload("res://assets/materials/field_soil.jpg"))
 		meadow_material.set_shader_parameter("variation",preload("res://assets/materials/cloud_layers.jpg"))
 	return meadow_material
@@ -78,6 +93,10 @@ func decorate(mat: StandardMaterial3D, color: Color) -> void:
 		scale = 0.21
 	mat.uv1_scale = Vector3.ONE * scale
 	mat.roughness = 0.88
+	if kind in ["boards","wood"]:
+		mat.roughness=1.0
+		mat.roughness_texture=preload("res://assets/materials/surface_response.jpg")
+		mat.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_BLUE
 	if kind == "steel":
 		mat.metallic = 0.76
 		mat.roughness = 0.36

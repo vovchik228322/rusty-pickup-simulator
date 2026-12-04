@@ -2,6 +2,7 @@ extends RefCounted
 
 const World := preload("res://world.gd")
 # Route entries give the destination, action text, interaction mode and cargo state en route.
+const Sites := preload("res://district_sites.gd")
 const LIST := [
 	{"name": "Мешки для фермы", "reward": 680, "route": [
 		[World.STOPS[0], "Ферма • сдать мешки", false, true]]},
@@ -29,5 +30,17 @@ const LIST := [
 		[World.SHOP + Vector3(3,0,-2), "Сервис • взять пусковой комплект", true, false],
 		[Vector3(-8,0,-311.9), "Обочина • запустить универсал", true, false]]},
 	{"name": "Стекло для лодочной станции", "kind": "glass", "reward": 1600, "route": [
-		[World.STOPS[2], "Причал • сдать оконные стёкла", false, false]]}
+		[World.STOPS[2], "Причал • сдать оконные стёкла", false, false]]},
+	{"name": "Заказные письма", "kind": "mail", "office": "post", "foot": true, "reward": 470, "route": [
+		[Sites.PRESS, "Почта • поставить штемпель на письма", true, false, "stamp"],
+		[World.SHOP+Vector3(3,0,-2), "Сервис • вручить механику письмо", true, false],
+		[World.STOPS[0]+Vector3(0,0,-2), "Ферма • получить подпись хозяйки", true, false]]},
+	{"name": "Проверка резервного насоса", "kind": "pump", "office": "water", "foot": true, "reward": 540, "route": [
+		[Sites.VALVE, "Машинный зал • открыть впускной вентиль", true, false, "prime"],
+		[Sites.SWITCH, "Щит управления • включить насос", true, false, "start"],
+		[Sites.OUTLET, "Наружный выпуск • проверить напор", true, false, "sample"]]},
+	{"name": "Фланцы для водокачки", "kind": "flanges", "office": "water", "reward": 1390, "route": [
+		[World.STOPS[2], "Причал • загрузить ящик фланцев", false, false],
+		[Sites.DOCK, "Насосная • выгрузить фланцы во дворе", false, true],
+		[Sites.PRESS, "Почта • заверить накладную", true, false, "stamp"]]}
 ]

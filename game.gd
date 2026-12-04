@@ -181,6 +181,7 @@ func _physics_process(dt: float) -> void:
 	tick_engine(dt)
 	world.traffic.advance(dt,truck,moped,hunter.position,not riding and not driving)
 	props.advance(dt)
+	world.sites.advance(dt)
 	residents.advance(dt, hunter.position, truck, moped)
 	tick_contract(dt)
 	life.advance(dt,hunter.position + Vector3.UP * lift,yaw,down(KEY_U) and not driving and not riding)
@@ -484,8 +485,21 @@ func choose_target() -> void:
 		set_target("upgrade", -1, "Установка тюнинга")
 	if target.is_empty() and hunter.position.distance_to(World.GAS) < 3.2:
 		set_target("station", -1, "Колонка АИ-92")
-	if job >= 0 and kind() != "rally" and hunter.position.distance_to(destination()) < (2.1 if current_step()[2] else 4.0):
+	if target.is_empty():
+		for location in [["post",World.Sites.POST],["water",World.Sites.WATER]]:
+			if hunter.position.distance_to(location[1]+World.Sites.DESK) < 1.65:
+				set_target(location[0],-1,"Рейсы почты" if location[0]=="post" else "Наряды насосной")
+		for fixture in [[World.Sites.PRESS,"stamp","Поставить почтовый штемпель"],[World.Sites.VALVE,"prime","Заполнить линию"],[World.Sites.SWITCH,"start","Включить насос"],[World.Sites.OUTLET,"sample","Проверить напор"]]:
+			if hunter.position.distance_to(fixture[0]) < 1.35:
+				set_target(fixture[1],-1,fixture[2])
+	if job >= 0 and kind() != "rally" and hunter.position.distance_to(destination()) < interaction_radius():
 		set_target("delivery", -1, current_step()[1])
+
+func interaction_radius() -> float:
+	var step := current_step()
+	if step.size() > 4:
+		return 1.35
+	return 2.1 if step[2] else 4.0
 
 func set_target(kind: String, id: int, caption: String) -> void:
 	target = kind
@@ -528,6 +542,10 @@ func interact() -> void:
 		"depot": menu("depot")
 		"shop": menu("shop")
 		"upgrade": menu("upgrade")
+		"post","water": menu(target)
+		"stamp","start","prime","sample":
+			if operate_fixture(target):
+				save_game()
 		"delivery": deliver()
 
 func mount() -> void:
@@ -615,14 +633,29 @@ func update_contract() -> void:
 	props.show_glass(kind()=="glass",intact_panes())
 	beacon.visible = job >= 0
 	truck.cargo.visible = job >= 0 and current_step()[3]
-	papers.visible = job >= 0 and current_step()[2] and kind() != "rescue"
+	papers.visible = job >= 0 and current_step()[2] and current_step().size() == 4 and kind() != "rescue"
 	if job >= 0:
 		beacon.position = destination()
+		var fixture: bool = current_step().size() > 4
+		beacon.get_child(0).scale = Vector3(0.25,1.0,0.25) if fixture else Vector3.ONE
+		beacon.get_child(1).position.y = 1.98 if fixture else 2.45
 	props.refresh(kind(),stage,beacon)
 	world.traffic.stranded.visible = kind() == "rescue" or world.traffic.recently_repaired
 
-func accept(index: int) -> bool:
-	if job != -1 or index < 0 or index >= JOBS.size() or truck.position.distance_to(World.DEPOT) > 13 or not shop.assembled():
+func can_accept(index: int, office := "depot") -> bool:
+	if job >= 0 or index < 0 or index >= JOBS.size():
+		return false
+	var entry: Dictionary = JOBS[index]
+	var on_foot: bool = entry.get("foot",false)
+	if office == "depot":
+		return hunter.position.distance_to(World.DEPOT)<3.3 if on_foot else truck.position.distance_to(World.DEPOT)<=13 and shop.assembled()
+	if entry.get("office","") != office or driving or riding:
+		return false
+	var origin: Vector3 = World.Sites.POST if office == "post" else World.Sites.WATER
+	return hunter.position.distance_to(origin+World.Sites.DESK)<1.65 and (on_foot or (truck.position.distance_to(origin)<15 and shop.assembled()))
+
+func accept(index: int, office := "depot") -> bool:
+	if not can_accept(index,office):
 		return false
 	job = index
 	glass_condition = 1.0
@@ -674,13 +707,31 @@ func deliver() -> bool:
 		hud.toast("Сядьте за руль и остановите пикап у пассажирской метки")
 		return false
 	if step[2]:
-		if driving or riding or hunter.position.distance_to(step[0]) >= 2.1:
+		if driving or riding or hunter.position.distance_to(destination()) >= interaction_radius():
 			hud.toast("Выйдите из транспорта и подойдите к документам")
 			return false
 	elif truck.position.distance_to(step[0]) > 8 or absf(truck.speed) > 1.0:
 		hud.toast("Остановите пикап у метки")
 		return false
+	if step.size()>4 and not operate_fixture(step[4]):
+		return false
 	advance_stage()
+	return true
+
+func operate_fixture(action: String) -> bool:
+	if action == "sample":
+		if world.sites.state.records["water.pump"].value != 2:
+			hud.toast("Напора нет. Заполните линию вентилем и включите насос на щите.")
+			return false
+		world.sites.outlet_flow.restart()
+		world.sites.outlet_flow.emitting = true
+		hud.toast("Вода идёт • давление 3,2 бар")
+		return true
+	var id := "post.press" if action=="stamp" else "water.pump"
+	if not world.sites.command(id,action):
+		hud.toast("Сначала откройте впускной вентиль и заполните линию")
+		return false
+	hud.toast({"stamp":"Поставлен почтовый штемпель","prime":"Линия заполнена","start":"Насос работает • 3,2 бар"}[action])
 	return true
 
 func work_on_engine(dt: float, pressing: bool) -> void:
@@ -748,7 +799,7 @@ func fit(id: int) -> bool:
 func update_hud() -> void:
 	var position_on_map := truck.position if driving else (moped.position if riding else hunter.position)
 	var area := "ОКРУГ СОСНОВЫЙ КРАЙ"
-	for landmark in [[World.GARAGE, "РАЙОННЫЙ ГАРАЖ"], [World.DEPOT, "СКЛАД ПЕРЕВОЗОК"], [World.SHOP, "МАГАЗИН И СЕРВИС"], [World.GAS, "АЗС «СЕВЕР»"]]:
+	for landmark in [[World.GARAGE, "РАЙОННЫЙ ГАРАЖ"], [World.DEPOT, "СКЛАД ПЕРЕВОЗОК"], [World.SHOP, "МАГАЗИН И СЕРВИС"], [World.GAS, "АЗС «СЕВЕР»"], [World.Sites.POST,"СЕЛЬСКАЯ ПОЧТА"], [World.Sites.WATER,"НАСОСНАЯ № 2"]]:
 		if position_on_map.distance_to(landmark[0]) < 22:
 			area = landmark[1]
 	if World.Hills.ridge_height(position_on_map) > 0.1:
@@ -805,7 +856,7 @@ func update_hud() -> void:
 	hud.navigation.text = "%s   %s   %d м" % [arrow, caption, position_on_map.distance_to(goal)]
 
 func menu(which: String) -> void:
-	var captions := {"main": "Rusty Pickup Simulator", "pause": "Пауза", "confirm": "Начать заново?", "depot": "Доска заказов", "shop": "Запчасти и сервис", "upgrade": "Верстак тюнинга", "map": "Карта округа", "journal": "Журнал", "inventory": "Инвентарь", "settings": "Настройки", "station": "АЗС «Север»"}
+	var captions := {"main": "Rusty Pickup Simulator", "pause": "Пауза", "confirm": "Начать заново?", "post":"Сельская почта", "water":"Насосная № 2", "depot": "Доска заказов", "shop": "Запчасти и сервис", "upgrade": "Верстак тюнинга", "map": "Карта округа", "journal": "Журнал", "inventory": "Инвентарь", "settings": "Настройки", "station": "АЗС «Север»"}
 	hud.open(which, captions[which])
 	truck.motor.silence()
 	moped.motor.silence()
@@ -841,15 +892,17 @@ func menu(which: String) -> void:
 			hud.button("Дальность видимости • %d м" % int(camera.far), func(): camera.far = 750 if camera.far > 1000 else 2700; menu("settings"))
 			hud.paragraph("WASD — движение · Мышь — обзор · Shift — бег · Ctrl — присесть · Space — прыжок или ручник\nE / ЛКМ — действие · Q — положить предмет на землю · ПКМ — ослабить крепление · F — кабина · I — зажигание\nK — зачистить панель в гараже · L — фары · H — сигнал · Z / R — передачи · J — журнал · Tab — инвентарь · M — карта")
 			hud.button("Назад", func(): menu("pause" if session else "main"))
-		"depot":
-			hud.paragraph("Подгоните собранный пикап к складу. Выберите рейс и следуйте жёлтой метке. J открывает маршрут.")
+		"depot","post","water":
+			hud.paragraph("Для грузовых рейсов подгоните собранный пикап. Пешие наряды можно взять сразу и выполнять на мопеде.")
 			for i in JOBS.size():
-				var name_text := "%s    •    $%d" % [JOBS[i].name, JOBS[i].reward]
-				if JOBS[i].get("kind","") == "glass":
-					name_text = "%s    •    до $%d" % [JOBS[i].name,JOBS[i].reward]
-				if JOBS[i].has("seconds"):
-					name_text += "    •    %d с" % JOBS[i].seconds
-				hud.button(name_text, func(): if accept(i): hud.hide_menu(); hud.toast(current_step()[1]), job >= 0 or truck.position.distance_to(World.DEPOT) > 13 or not shop.assembled())
+				var entry: Dictionary = JOBS[i]
+				if which != "depot" and entry.get("office","") != which:
+					continue
+				var caption := "%s   •   $%d" % [entry.name,entry.reward]
+				if entry.has("seconds"):
+					caption += "   •   %d с" % entry.seconds
+				hud.button(caption, func(): if accept(i,which): hud.hide_menu(); hud.toast(current_step()[1]), not can_accept(i,which))
+
 		"station":
 			hud.paragraph("АИ-92   •   $%d/л     |     Бак %.2f / 24 л     |     Баланс $%d" % [World.GAS_PRICE, fuel, money])
 			if not can_refuel():
@@ -942,6 +995,11 @@ func draw_map(control: Control) -> void:
 	for i in World.STOPS.size():
 		points.append([World.STOPS[i], World.STOP_NAMES[i]])
 	var font := ThemeDB.fallback_font
+	for site in [[World.Sites.POST,"Почта"],[World.Sites.WATER,"Насосная"]]:
+		var pin := map_point(site[0])
+		control.draw_line(pin,Vector2(400,pin.y),Color("#92826b"),3)
+		control.draw_circle(pin,5,Color("#8acbb7"))
+		control.draw_string(font,pin+Vector2(-128,4),site[1],HORIZONTAL_ALIGNMENT_RIGHT,117,17,Color("#bde4d9"))
 	control.draw_string(font,map_point(Vector3(89,0,-347)) + Vector2(0,-12),"Сосновый гребень",HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("#d0c298"))
 	for point in points:
 		var p := map_point(point[0])
@@ -1048,6 +1106,7 @@ func begin() -> void:
 	update_hud()
 
 func new_game() -> void:
+	world.sites.restore({})
 	life.clear_action()
 	life.cigarettes = 0
 	life.beers = 0
@@ -1103,7 +1162,7 @@ func save_game() -> void:
 	if not session:
 		return
 	var data := {
-		"version": 6, "glass_condition": glass_condition, "traffic": world.traffic.distances, "traffic_speeds": world.traffic.speeds, "rust": truck.rust, "stage": stage, "job_seconds": job_seconds, "beers": life.beers, "cigarettes": life.cigarettes, "bladder": life.bladder, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
+		"version": 7, "district": world.sites.state.snapshot(), "glass_condition": glass_condition, "traffic": world.traffic.distances, "traffic_speeds": world.traffic.speeds, "rust": truck.rust, "stage": stage, "job_seconds": job_seconds, "beers": life.beers, "cigarettes": life.cigarettes, "bladder": life.bladder, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
 		"job": job, "completed": completed, "owned": owned, "installed": installed,
 		"paired": shop.paired, "inserted": shop.inserted, "bolts": shop.bolts, "reservoirs": shop.reservoirs, "canisters": shop.canisters, "held": shop.held,
 		"items": shop.loose_items().map(func(item): return pack(item.position)),
@@ -1123,9 +1182,10 @@ func save_game() -> void:
 
 func load_game() -> bool:
 	var data = JSON.parse_string(FileAccess.get_file_as_string(save_path))
-	if not data is Dictionary or int(data.get("version", 0)) not in [1, 2, 3, 4, 5, 6]:
+	if not data is Dictionary or int(data.get("version", 0)) not in [1, 2, 3, 4, 5, 6, 7]:
 		hud.paragraph("Сохранение не удалось прочитать.")
 		return false
+	world.sites.restore(data.get("district",{}))
 	life.clear_action()
 	life.beers = maxi(0,int(data.get("beers",0)))
 	life.cigarettes = maxi(0,int(data.get("cigarettes",0)))

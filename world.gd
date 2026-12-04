@@ -9,6 +9,8 @@ const STOPS := [Vector3(19, 0, -267), Vector3(-19, 0, -450), Vector3(265, 0, -34
 const STOP_NAMES := ["Ферма «Тихая»", "Лесопилка", "Озёрный причал"]
 const Hills := preload("res://highlands.gd")
 var traffic := preload("res://road_traffic.gd").new()
+const Sites := preload("res://district_sites.gd")
+var sites := Sites.new()
 const ROAD_Z := -347.0
 
 var people: Array[Node3D] = []
@@ -76,9 +78,10 @@ func placard(parent: Node3D, at: Vector3, value: String, size := 0.014, angle :=
 	parent.add_child(label)
 	return label
 
-func solid(at: Vector3, size: Vector3, color: Color) -> void:
-	box(self, at, size, color)
+func solid(at: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
+	var wall := box(self, at, size, color)
 	obstacles.append(Rect2(Vector2(at.x - size.x / 2, at.z - size.z / 2), Vector2(size.x, size.z)))
+	return wall
 
 func blocked(at: Vector3, radius: float) -> bool:
 	if traffic.is_inside_tree() and traffic.blocked(at,radius):
@@ -216,6 +219,9 @@ func build() -> void:
 	sun.directional_shadow_max_distance = 66.0
 	update_daylight(0.19)
 	Hills.build(self)
+	add_child(sites)
+	sites.build(self)
+	sites.set_daylight(last_light)
 	for x in [-4.6, 4.6]:
 		box(self, Vector3(x, 0.006, -42), Vector3(0.10, 0.012, 1120), Color("#b4b1a1"))
 		box(self, Vector3(x * 1.22, -0.035, -42), Vector3(1.48, 0.022, 1120), Color("#827966"))
@@ -301,6 +307,7 @@ func build() -> void:
 	banner.position = GARAGE + Vector3(1.0, 1.88, 6.73)
 	banner.rotation.y = PI
 	add_child(banner)
+	sites.wall_chart(self,GARAGE+Vector3(-3.5,1.75,-6.79),0,false)
 	var trees := Node3D.new()
 	add_child(trees)
 	for i in 620:
@@ -314,9 +321,12 @@ func build() -> void:
 		if absf(p.x) < (23 if forest_edge else 105) or absf(p.z - ROAD_Z) < 21 or (p.x > 245 and p.x < 455 and p.z > -490 and p.z < -340):
 			continue
 		p.y = Hills.height(p)
+		if sites.in_yard(p):
+			continue
 		var tall := rng.randf_range(4, 9)
 		scenery.plant(trees,p,tall,self,0.22)
 	scenery.horizon(self)
+	scenery.outcrops(self)
 
 	add_grass()
 	add_child(traffic)
@@ -342,16 +352,20 @@ func build_crop_rows() -> void:
 func add_grass() -> void:
 	var blade := SurfaceTool.new()
 	blade.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in 12:
-		var root := Vector3(rng.randf_range(-0.3,0.3),0,rng.randf_range(-0.3,0.3))
-		var edge := Vector3.RIGHT.rotated(Vector3.UP,rng.randf()*TAU)*0.036
-		for point in [root-edge,root+edge,root+Vector3(rng.randf_range(-0.1,0.1),rng.randf_range(0.18,0.4),0)]:
-			blade.set_color(Color("#a6a458") if point.y>0 else Color("#526636"))
-			blade.set_normal(Vector3.UP)
+	for i in 23:
+		var root := Vector3(rng.randf_range(-0.26,0.26),0,rng.randf_range(-0.26,0.26))
+		var direction := Vector3.RIGHT.rotated(Vector3.UP,rng.randf()*TAU)
+		var edge := direction.cross(Vector3.UP)*rng.randf_range(0.009,0.019)
+		var height := rng.randf_range(0.15,0.37)
+		var middle := root+Vector3.UP*height*0.63+direction*0.025
+		var tip := root+Vector3.UP*height+direction*height*0.41
+		for point in [root-edge,root+edge,middle+edge*0.72,root-edge,middle+edge*0.72,middle-edge*0.72,middle-edge*0.72,middle+edge*0.72,tip]:
+			var t: float = point.y/height
+			blade.set_color(Color("#52613a").lerp(Color("#9a9c5e"),t))
+			blade.set_normal((Vector3.UP+direction*0.32).normalized())
 			blade.add_vertex(point)
-	var grass := StandardMaterial3D.new()
-	grass.vertex_color_use_as_albedo = true
-	grass.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var grass := ShaderMaterial.new()
+	grass.shader = preload("res://assets/grass_blades.gdshader")
 	blade.set_material(grass)
 	var tuft := blade.commit()
 	for z in range(-480,65,20):
@@ -367,12 +381,14 @@ func add_grass() -> void:
 			for site in [GARAGE,DEPOT,SHOP,GAS]+STOPS:
 				if absf(p.z-site.z)<10 and absf(p.x)<absf(site.x)+8:
 					clear = false
-			if clear and not blocked(p,0.4):
+			if clear and not sites.in_yard(p) and not blocked(p,0.4):
 				batch.set_instance_transform(used,Transform3D(Basis(Vector3.UP,rng.randf()*TAU),p))
 				used += 1
 		batch.visible_instance_count = used
 		var patch := MultiMeshInstance3D.new()
 		patch.multimesh = batch
+		patch.visibility_range_end=120.0
+		patch.visibility_range_end_margin=12.0
 		patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(patch)
 
@@ -381,6 +397,8 @@ func update_daylight(clock: float) -> void:
 	if absf(daylight-last_light) < 0.006:
 		return
 	last_light = daylight
+	if sites.is_inside_tree():
+		sites.set_daylight(daylight)
 	sky_material.set_shader_parameter("daylight",daylight)
 	ambient.fog_light_color = Color("#283042").lerp(Color("#b1c2ca"),daylight)
 	ambient.background_color = ambient.fog_light_color

@@ -96,3 +96,77 @@ func horizon(world) -> void:
 	terrain.material_override = mat
 	terrain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world.add_child(terrain)
+
+# Four shared, weathered stone meshes. Longitude wraps without a UV seam because
+# the material projects its mineral grain from world coordinates.
+func granite_point(direction: Vector3, noise: FastNoiseLite) -> Vector3:
+	var d := direction
+	var ripple := noise.get_noise_3dv(d*2.1)*0.14+noise.get_noise_3dv(d*6.8)*0.052
+	var p := Vector3(signf(d.x)*pow(absf(d.x),0.79),signf(d.y)*pow(absf(d.y),0.83),signf(d.z)*pow(absf(d.z),0.82))*(1+ripple)
+	# A broken plane on one side interrupts the rounded glacial outline.
+	var face := Vector3(0.65,0.72,-0.23).normalized()
+	return p-face*maxf(0,p.dot(face)-0.84)
+
+func boulder_mesh(seed_value: int, mineral: Material) -> Mesh:
+	var noise := FastNoiseLite.new()
+	noise.seed=seed_value
+	noise.frequency=1.0
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var positions := PackedVector3Array()
+	var cols := 36
+	var rows := 19
+	for row in range(1,rows):
+		var lat := -PI/2+PI*row/rows
+		for col in cols:
+			var azimuth := TAU*col/cols
+			positions.append(granite_point(Vector3(cos(lat)*cos(azimuth),sin(lat),cos(lat)*sin(azimuth)),noise))
+	var bottom := positions.size()
+	positions.append(granite_point(Vector3.DOWN,noise))
+	var top := positions.size()
+	positions.append(granite_point(Vector3.UP,noise))
+	for vertex in positions:
+		surface.add_vertex(vertex)
+	for col in cols:
+		var n := (col+1)%cols
+		for idx in [bottom,n,col]:
+			surface.add_index(idx)
+		for row in range(rows-2):
+			var a := row*cols
+			for idx in [a+col,a+n,a+cols+n,a+col,a+cols+n,a+cols+col]:
+				surface.add_index(idx)
+		var upper := (rows-2)*cols
+		for idx in [upper+col,upper+n,top]:
+			surface.add_index(idx)
+	surface.generate_normals()
+	surface.set_material(mineral)
+	return surface.commit()
+
+func outcrops(world) -> void:
+	var mineral := ShaderMaterial.new()
+	mineral.shader=preload("res://assets/granite.gdshader")
+	mineral.set_shader_parameter("stone",preload("res://assets/materials/granite.jpg"))
+	mineral.set_shader_parameter("relief",preload("res://assets/materials/granite_n.png"))
+	mineral.set_shader_parameter("moss",preload("res://assets/materials/pasture.jpg"))
+	var stones: Array[Mesh] = []
+	for i in 4:
+		stones.append(boulder_mesh(3199+i,mineral))
+	var rng := RandomNumberGenerator.new()
+	rng.seed=49903
+	for center: Vector2 in [Vector2(-16,-32),Vector2(-19,-161),Vector2(35,-205),Vector2(-18,-340),Vector2(-22,-414),Vector2(70,-334),Vector2(147,-362),Vector2(222,-333),Vector2(279,-391)]:
+		for i in 6:
+			var at := Vector3(center.x+rng.randf_range(-4.3,4.3),0,center.y+rng.randf_range(-3.3,3.3))
+			var width := rng.randf_range(0.44,1.8) if i!=0 else 2.4
+			if world.blocked(at,width+0.5):
+				continue
+			var form := Vector3(width,width*rng.randf_range(0.45,0.79),width*rng.randf_range(0.69,1.12))
+			at.y=world.Hills.height(at)-form.y*0.15
+			var rock := MeshInstance3D.new()
+			rock.mesh=stones[i%stones.size()]
+			rock.scale=form
+			rock.rotation.y=rng.randf()*TAU
+			rock.position=at
+			world.add_child(rock)
+			rock.visibility_range_end=420.0
+			rock.create_trimesh_collision()
+			world.obstacles.append(Rect2(at.x-form.x*0.82,at.z-form.z*0.82,1.64*form.x,1.64*form.z))

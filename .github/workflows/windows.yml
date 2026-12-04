@@ -34,7 +34,7 @@ jobs:
         if: steps.project.outputs.ready == 'true'
         run: |
           set -eu
-          godot --headless --editor --import
+          xvfb-run -a godot --editor --rendering-method gl_compatibility --audio-driver Dummy --import
           godot --headless --quit-after 120
           godot --headless --script tests/playthrough.gd
           mkdir -p "$RUNNER_TEMP/windows"

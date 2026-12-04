@@ -23,31 +23,57 @@ needle=material('Instrument orange','e9994c',.06,.37)
 labels={s:print_mat(s) for s in ('speed','tach','bike','plate','badge','grille','bikebadge')}
 
 def cross_panel(p,sections,mat):
+    # Crown the sheet metal and roll the hem over a rounded shoulder.
+    # The roof and hood keep their original outer limits and hinge locations.
     rings=[]
     for z,w,bottom,top in sections:
-        r=min(.078,w*.12); dy=min(.028,(top-bottom)*.27)
-        rings.append([(x,y,z) for x,y in [(-w+r,bottom),(w-r,bottom),(w,bottom+dy),(w,top-dy),(w-r,top),(-w+r,top),(-w,top-dy),(-w,bottom+dy)]])
-    p.loft(rings,mat)
+        lip=min(.09,w*.12)
+        h=top-bottom
+        outline=[(-w+lip,bottom),(w-lip,bottom)]
+        shoulder=[(w-.34*lip,bottom+.055*h),(w,bottom+.21*h),
+                  (w-.028*lip,bottom+.47*h),(w-.20*lip,bottom+.67*h),
+                  (w-.62*lip,bottom+.79*h)]
+        outline+=shoulder
+        outline+=[(w*f,top-h*.17*f*f) for f in (.85,.64,.38,.16,0,-.16,-.38,-.64,-.85)]
+        outline+=[(-x,y) for x,y in reversed(shoulder)]
+        rings.append([(x,y,z) for x,y in outline])
+    p.loft(rings,mat,True)
+
+def tread_lug(p,c,side,angle,start,end,base,shoulder):
+    # A siped, bevelled shoulder block wraps the tyre instead of intersecting it like a rod.
+    x,y,z=c
+    rings=[]
+    for lift,inset in [(0,0),(.010,.001),(.014,.004)]:
+        corners=[(start+inset,-.024),(end-inset,-.002),(end-inset,.023),(start+inset,.009)]
+        ring=[]
+        for width,advance in corners:
+            r=base-shoulder*((width-start)/(end-start))+lift
+            a=angle+advance/base
+            ring.append((x+side*width,y+r*math.cos(a),z+r*math.sin(a)))
+        rings.append(ring)
+    p.loft(rings,tread)
 
 def truck_wheel(p,c,side):
     x,y,z=c
-    p.revolve(c,'x',[(-.154,.255),(-.161,.326),(-.135,.391),(-.101,.425),(.103,.425),(.137,.399),(.16,.334),(.153,.255)],rubber,48)
-    for i in range(44):
-        a=tau*i/44
+    profile=[(-.153,.255),(-.160,.287),(-.164,.32),(-.157,.35),(-.143,.383),
+             (-.123,.405),(-.102,.418),(-.080,.422),(0,.424),(.080,.422),(.102,.418),
+             (.123,.405),(.143,.383),(.157,.35),(.164,.32),(.160,.287),(.153,.255)]
+    p.revolve(c,'x',profile,rubber,96)
+    for i in range(52):
+        a=tau*i/52
         for sign in (-1,1):
-            # Two inclined tread blocks across the shoulders of the tyre.
-            path=[]
-            for shift,angle in [(.012,a-.028),(.105,a+.029)]:
-                path.append((x+shift*sign,y+.425*math.cos(angle),z+.425*math.sin(angle)))
-            p.shaft(*path,.009,tread,5)
-    p.revolve(c,'x',[(side*t,r) for t,r in [(.145,.327),(.151,.330),(.156,.332),(.153,.338),(.147,.338)]],tread)
-    p.revolve(c,'x',[(side*t,r) for t,r in [(.13,.221),(.148,.26),(.168,.266),(.176,.258),(.163,.237),(.114,.205),(.095,.071)]],cream)
-    p.shaft((x+.08*side,y,z),(x+.113*side,y,z),.217,grey,40)
+            stagger=a+(.029 if sign>0 else 0)
+            tread_lug(p,c,sign,stagger,.007,.063,.424,.001)
+            tread_lug(p,c,sign,stagger+.047,.069,.128,.421,.017)
+    p.revolve(c,'x',[(side*t,r) for t,r in [(.159,.321),(.165,.325),(.165,.328),(.161,.331)]],tread,96)
+    p.revolve(c,'x',[(side*t,r) for t,r in [(.13,.221),(.148,.253),(.163,.265),(.174,.267),(.178,.26),(.168,.245),(.139,.225),(.114,.205),(.095,.071)]],cream,96)
+    p.shaft((x+.08*side,y,z),(x+.113*side,y,z),.217,grey,72)
+    p.shaft((x+.144*side,y-.210,z+.079),(x+.177*side,y-.221,z+.084),.009,rubber,12)
     for i in range(8):
         a=tau*i/8
         u=.166*math.cos(a); v=.166*math.sin(a)
-        p.shaft((x+.115*side,y+u,z+v),(x+.126*side,y+u,z+v),.034,black,12)
-    p.revolve(c,'x',[(side*t,r) for t,r in [(.115,.12),(.137,.129),(.176,.103),(.185,.080),(.18,.034)]],steel)
+        p.shaft((x+.115*side,y+u,z+v),(x+.126*side,y+u,z+v),.034,black,20)
+    p.revolve(c,'x',[(side*t,r) for t,r in [(.115,.12),(.137,.129),(.176,.103),(.185,.080),(.18,.034)]],steel,80)
     p.shaft((x+.14*side,y,z),(x+.188*side,y,z),.08,steel,28)
     for i in range(6):
         a=tau*i/6
@@ -57,7 +83,7 @@ def truck_wheel(p,c,side):
 def fender(p,side,z0,z1,center,top):
     r=.49; bottom=.48
     outline=[(z0,bottom),(center-r,bottom)]
-    arch=[(center-r*math.cos(i*pi/20),.45+r*math.sin(i*pi/20)) for i in range(21)]
+    arch=[(center-r*math.cos(i*pi/40),.45+r*math.sin(i*pi/40)) for i in range(41)]
     outline+=arch+[(z1,bottom),(z1,top-.035),(z1-.06,top),(z0+.065,top),(z0,top-.04)]
     p.profile(outline,side*.80,side*.96,paint)
     p.path([(side*.968,y,z) for z,y in arch],.020,grey,8)
@@ -171,8 +197,8 @@ def make_pickup():
 
 def bike_wheel(w,c):
     x,y,z=c
-    w.revolve(c,'x',[(-.041,.213),(-.052,.239),(-.044,.265),(-.025,.281),(.021,.281),(.045,.268),(.052,.240),(.04,.213)],rubber)
-    w.revolve(c,'x',[(-.035,.199),(-.041,.213),(-.034,.221),(.034,.221),(.041,.213),(.035,.199)],steel)
+    w.revolve(c,'x',[(-.041,.213),(-.052,.239),(-.044,.265),(-.025,.281),(.021,.281),(.045,.268),(.052,.240),(.04,.213)],rubber,80)
+    w.revolve(c,'x',[(-.035,.199),(-.041,.213),(-.034,.221),(.034,.221),(.041,.213),(.035,.199)],steel,80)
     w.shaft((x-.052,y,z),(x+.052,y,z),.072,grey,28)
     for s in [-1,1]:
         w.shaft((x+s*.050,y,z),(x+s*.061,y,z),.061,steel,28)
@@ -185,15 +211,15 @@ def bike_wheel(w,c):
 
 def mudguard(p,cz,mat):
     rings=[]
-    for i in range(27):
-        a=(-76+152*i/26)*pi/180
+    for i in range(49):
+        a=(-76+152*i/48)*pi/180
         rings.append([(x,.28+r*math.cos(a),cz+r*math.sin(a)) for x,r in [(-.073,.294),(-.078,.313),(-.055,.33),(.055,.33),(.078,.313),(.073,.294),(.048,.313),(-.048,.313)]])
     p.loft(rings,mat,True)
 
 def oval_shell(p,sections,mat):
     rings=[]
     for z,cy,w,h in sections:
-        rings.append([(w*math.cos(i*tau/24),cy+h*math.sin(i*tau/24),z) for i in range(24)])
+        rings.append([(w*math.cos(i*tau/48),cy+h*math.sin(i*tau/48),z) for i in range(48)])
     p.loft(rings,mat,True)
 
 def make_moped():

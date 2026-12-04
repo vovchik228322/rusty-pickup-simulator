@@ -9,7 +9,7 @@ const CLEARINGS := [
 	Rect2(-8,-5,40,31), Rect2(21,29,30,26), Rect2(0,-71,30,34),
 	Rect2(26,-128,61,80), Rect2(-31,-144,33,32), Rect2(1,-207,32,31),
 	Rect2(-11,-315,10,14), Rect2(0,-288,30,33), Rect2(-32,-470,33,32),
-	Rect2(247,-368,41,37), Rect2(280,-481,172,129)
+	Rect2(-41,-84,36,19), Rect2(-44,-383,39,19), Rect2(247,-368,41,37), Rect2(280,-481,172,129)
 ]
 static var xs := PackedFloat32Array()
 static var zs := PackedFloat32Array()
@@ -170,7 +170,13 @@ static func build(world) -> void:
 	lane.set_shader_parameter("gravel",preload("res://assets/materials/field_soil.jpg"))
 	lane.set_shader_parameter("variation",preload("res://assets/materials/cloud_layers.jpg"))
 	lane.set_shader_parameter("center_z",ROAD_Z)
-	var materials := [world.surfaces.meadow(),world.material(Color("#4c5151")),lane]
+	var asphalt_material := ShaderMaterial.new()
+	asphalt_material.shader = preload("res://assets/county_asphalt.gdshader")
+	asphalt_material.set_shader_parameter("aggregate",preload("res://assets/materials/asphalt.jpg"))
+	asphalt_material.set_shader_parameter("aggregate_normal",preload("res://assets/materials/asphalt_n.png"))
+	asphalt_material.set_shader_parameter("response",preload("res://assets/materials/surface_response.jpg"))
+	asphalt_material.set_shader_parameter("repairs",preload("res://assets/materials/road_repairs.png"))
+	var materials := [world.surfaces.meadow(),asphalt_material,lane]
 	for j in range(0,zs.size()-1,TILE_CELLS):
 		for i in range(0,xs.size()-1,TILE_CELLS):
 			build_tile(world,i,j,materials)

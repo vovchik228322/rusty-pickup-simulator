@@ -208,6 +208,67 @@ func test_county(game: Game) -> void:
 	traffic.place(0)
 	check(game.load_game() and traffic.cars[0].position.is_equal_approx(saved_car), "Traffic position not restored")
 
+func test_district(game: Game) -> void:
+	var sites := game.world.sites
+	var state := sites.state
+	var balance := game.money
+	game.driving = false
+	game.riding = false
+	game.truck.position = World.GARAGE
+	for site in [World.Sites.POST,World.Sites.WATER]:
+		for z in range(-1,8):
+			check(game.can_walk(site+Vector3(0,0,z)), "Entrance or central aisle blocked")
+		check(not game.can_walk(site+Vector3(-5,0,0)), "Site wall can be walked through")
+	game.hunter.position = World.Sites.POST+World.Sites.DESK
+	game.interact()
+	check(game.hud.mode=="post" and not game.can_accept(12,"post"),"Post counter lists wrong work")
+	game.hud.hide_menu()
+	check(game.accept(10,"post"),"Local mail unavailable without the pickup")
+	game.hunter.position=World.Sites.PRESS
+	game.interact()
+	check(game.stage==1 and state.records["post.press"].value==1,"Press did not register outgoing mail")
+	var copy := state.snapshot()
+	copy.objects["post.press"].value=99
+	check(not state.apply("post.press","stamp",0) and state.records["post.press"].value==1,"Stale command or snapshot mutated live state")
+	check(game.load_game() and game.job==10 and game.stage==1 and state.records["post.press"].value==1,"Lost mailed letters or stage on reload")
+	for i in 2:
+		game.hunter.position=game.destination()
+		game.interact()
+	check(game.job==-1 and game.money==balance+470,"Mail payment missing")
+	game.hunter.position=World.Sites.WATER+World.Sites.DESK
+	game.interact()
+	check(game.hud.mode=="water" and game.can_accept(11,"water") and not game.can_accept(12,"water"),"Pump counter did not distinguish freight and field work")
+	game.hud.hide_menu()
+	check(game.accept(11,"water"),"Pump inspection unavailable")
+	game.hunter.position=World.Sites.SWITCH
+	game.interact()
+	check(game.stage==0 and state.records["water.pump"].value==0,"Dry pump started")
+	game.hunter.position=World.Sites.VALVE
+	game.interact()
+	check(game.stage==1 and state.records["water.pump"].value==1,"Line was not primed")
+	check(game.load_game() and game.stage==1 and state.records["water.pump"].value==1,"Pump state lost on reload")
+	game.hunter.position=World.Sites.SWITCH
+	game.interact()
+	game.hunter.position=World.Sites.OUTLET
+	game.interact()
+	check(game.job==-1 and game.money==balance+1010 and sites.outlet_flow.emitting,"Pump test failed or paid incorrectly")
+	game.truck.position=World.Sites.DOCK
+	game.hunter.position=World.Sites.WATER+World.Sites.DESK
+	check(game.accept(12,"water"),"Flange shipment unavailable with assembled truck")
+	game.driving=true
+	for i in 2:
+		game.truck.position=game.destination()
+		game.truck.speed=0
+		game.interact()
+		check(game.truck.cargo.visible==(i==0),"Crate does not follow flange shipment")
+	game.driving=false
+	game.hunter.position=World.Sites.PRESS
+	game.interact()
+	game.interact()
+	check(game.money==balance+2400 and game.job==-1,"Freight paid twice or not at all")
+	state.restore({})
+	check(state.records["post.press"].value==0 and state.records["water.pump"].value==0,"Missing snapshot did not default to fresh state")
+
 func test_glass(game: Game) -> void:
 	game.driving = true
 	game.ignition = true
@@ -489,6 +550,7 @@ func run() -> void:
 	await test_update(game)
 	await test_county(game)
 	test_glass(game)
+	test_district(game)
 	var previous: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(game.save_path))
 	previous["version"] = 4
 	previous["installed"] = [true,false,false,false,false,false]

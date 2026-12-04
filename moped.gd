@@ -24,6 +24,8 @@ func build(map) -> void:
 	fork = frame.get_node("Fork")
 	wheel_front = frame.get_node("Front")
 	wheel_rear = frame.get_node("Rear")
+	for wheel in [wheel_front,wheel_rear]:
+		world.surfaces.dress_tyre(wheel,0.281)
 	speed_hand = frame.get_node("BikeHand")
 	wheel_front.reparent(fork,true)
 	speed_hand.reparent(fork,true)
