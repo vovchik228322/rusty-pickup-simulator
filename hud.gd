@@ -105,7 +105,13 @@ func paragraph(value: String) -> void:
 	item.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(item)
 
-func button(caption: String, action: Callable, disabled := false) -> void:
+func action_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation",10)
+	content.add_child(row)
+	return row
+
+func button(caption: String, action: Callable, disabled := false, row: HBoxContainer = null) -> void:
 	var item := Button.new()
 	item.text = caption
 	item.disabled = disabled
@@ -120,7 +126,10 @@ func button(caption: String, action: Callable, disabled := false) -> void:
 		style.corner_radius_bottom_right = 7
 		item.add_theme_stylebox_override(state, style)
 	item.pressed.connect(action)
-	content.add_child(item)
+	if row:
+		row.add_child(item)
+	else:
+		content.add_child(item)
 
 func toast(value: String) -> void:
 	message.text = value

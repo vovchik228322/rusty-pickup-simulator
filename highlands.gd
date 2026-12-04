@@ -99,9 +99,56 @@ static func height(at: Vector3) -> float:
 	var idx := j*xs.size()+i
 	var low := elevations[idx]
 	var high := elevations[idx+xs.size()+1]
+	var apron := ramp_height(at)
 	if u >= v:
-		return low*(1-u)+elevations[idx+1]*(u-v)+high*v
-	return low*(1-v)+elevations[idx+xs.size()]*(v-u)+high*u
+		return apron+low*(1-u)+elevations[idx+1]*(u-v)+high*v
+	return apron+low*(1-v)+elevations[idx+xs.size()]*(v-u)+high*u
+
+# Two staggered rubber ramps at the auto store. The collision mesh and tyre
+# contact sampler share this piecewise-linear cross section.
+const TEST_RAMPS := [Vector3(-10.8,0.12,-119.5),Vector3(-14.1,0.16,-121.24)]
+const RAMP_PROFILE := [0.0,0.30,0.78,1.0,0.78,0.30,0.0]
+
+static func ramp_height(at: Vector3) -> float:
+	if at.x < -15 or at.x > -10 or at.z < -122 or at.z > -118.9:
+		return 0
+	for ramp: Vector3 in TEST_RAMPS:
+		var step := (at.x-ramp.x+0.75)/0.25
+		if step>=0 and step<6 and absf(at.z-ramp.z)<=0.50:
+			var i := floori(step)
+			return ramp.y*lerpf(RAMP_PROFILE[i],RAMP_PROFILE[i+1],step-i)
+	return 0
+
+static func build_test_ramps(world) -> void:
+	for ramp: Vector3 in TEST_RAMPS:
+		var surface := SurfaceTool.new()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in 6:
+			var left := ramp.x-0.75+i*0.25
+			var h0: float = ramp.y*RAMP_PROFILE[i]
+			var h1: float = ramp.y*RAMP_PROFILE[i+1]
+			var a := Vector3(left,h0,ramp.z-0.5)
+			var b := Vector3(left+0.25,h1,ramp.z-0.5)
+			var c := Vector3(left+0.25,h1,ramp.z+0.5)
+			var d := Vector3(left,h0,ramp.z+0.5)
+			for vertex: Vector3 in [a,b,c,a,c,d]:
+				surface.set_color(Color("#b99850") if i in [1,4] else Color("#383b38"))
+				surface.add_vertex(vertex)
+			for edge in [[b,a],[d,c]]:
+				var hi: Vector3=edge[0]
+				var lo: Vector3=edge[1]
+				for vertex: Vector3 in [hi,lo,lo.slide(Vector3.UP),hi,lo.slide(Vector3.UP),hi.slide(Vector3.UP)]:
+					surface.set_color(Color("#383b38"))
+					surface.add_vertex(vertex)
+		surface.generate_normals()
+		var mat := StandardMaterial3D.new()
+		mat.vertex_color_use_as_albedo=true
+		mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+		surface.set_material(mat)
+		var model := MeshInstance3D.new()
+		model.mesh=surface.commit()
+		world.add_child(model)
+		model.create_trimesh_collision()
 
 static func grade(at: Vector3, direction: Vector3) -> float:
 	return (height(at+direction)-height(at-direction))*0.5

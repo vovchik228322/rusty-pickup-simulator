@@ -178,6 +178,8 @@ func _physics_process(dt: float) -> void:
 		drive_step(dt, throttle, turn, down(KEY_SPACE))
 	else:
 		walk_step(dt)
+	if not driving:
+		truck.suspension.advance(truck,dt,0,0,truck.payload)
 	tick_engine(dt)
 	world.traffic.advance(dt,truck,moped,hunter.position,not riding and not driving)
 	props.advance(dt)
@@ -230,13 +232,13 @@ func drive_step(dt: float, throttle: float, turn: float, handbrake: bool) -> voi
 	if installed[1] and absf(truck.position.x) > 5.0:
 		torque *= 1.32
 	var brakes := 12.0 * (1.55 if installed[2] else 1.0)
-	var approach_speed := absf(truck.speed)
-	var collision := truck.drive(dt, throttle if ignition else 0.0, turn, handbrake, torque, grip, limit, brakes, moped)
-	if collision:
-		wear = minf(1, wear + 0.045)
-		hud.toast("Удар • состояние %d%%" % int((1 - wear) * 100))
+	var collision_speed := truck.drive(dt, throttle if ignition else 0.0, turn, handbrake, torque, grip, limit, brakes, moped)
+	if collision_speed > 2.0:
+		var damage := minf(0.85,0.00095*pow(collision_speed-2.0,2))
+		wear = minf(1,wear+damage)
+		hud.toast("Удар %.0f км/ч • состояние %d%%" % [collision_speed*3.6,roundi((1-wear)*100)])
 	if kind() == "glass":
-		shake_glass(dt,approach_speed if collision else 0.0)
+		shake_glass(dt,collision_speed)
 	var desired_rpm := 750.0 + absf(truck.speed) / (gear * 8.5) * 3650 + maxf(throttle, 0) * 360
 	rpm = move_toward(rpm, desired_rpm if ignition else 0.0, dt * 3300)
 	truck.sound(ignition, rpm, throttle)
@@ -479,6 +481,13 @@ func choose_target() -> void:
 				break
 	if target.is_empty() and hunter.position.distance_to(World.DEPOT) < 3.3:
 		set_target("depot", -1, "Доска заказов")
+	if target.is_empty() and hunter.position.distance_to(world.store.to_global(world.store.COUNTER))<1.8:
+		set_target("checkout",-1,"Касса и сервис")
+	if target.is_empty():
+		for i in world.store.AISLES.size():
+			if hunter.position.distance_to(world.store.to_global(world.store.AISLES[i]))<1.35:
+				set_target("aisle",i,world.store.SECTIONS[i])
+				break
 	if target.is_empty() and hunter.position.distance_to(World.SHOP) < 3.5:
 		set_target("shop", -1, "Запчасти и сервис")
 	if target.is_empty() and hunter.position.distance_to(shop.bench_marker.slide(Vector3.UP)) < 2.05:
@@ -541,6 +550,8 @@ func interact() -> void:
 		"station": menu("station")
 		"depot": menu("depot")
 		"shop": menu("shop")
+		"checkout": menu("checkout")
+		"aisle": menu(["parts","fluids","supplies"][target_id])
 		"upgrade": menu("upgrade")
 		"post","water": menu(target)
 		"stamp","start","prime","sample":
@@ -626,11 +637,13 @@ func shake_glass(dt: float, impact_speed: float) -> void:
 		hud.toast("Стекло разбито. Заказ закрыт без оплаты.")
 	else:
 		props.show_glass(true,intact_panes())
+		truck.payload = 0.24*intact_panes()/props.PANES
 		hud.toast("Треснуло стекло • цело %d из %d" % [intact_panes(),props.PANES])
 		save_game()
 
 func update_contract() -> void:
 	props.show_glass(kind()=="glass",intact_panes())
+	truck.payload = 0.24*intact_panes()/props.PANES if kind()=="glass" else (0.32 if job>=0 and current_step()[3] else 0.0)
 	beacon.visible = job >= 0
 	truck.cargo.visible = job >= 0 and current_step()[3]
 	papers.visible = job >= 0 and current_step()[2] and current_step().size() == 4 and kind() != "rescue"
@@ -791,6 +804,7 @@ func fit(id: int) -> bool:
 		return false
 	installed[id] = true
 	shop.tuning.apply(installed)
+	truck.suspension.heavy_duty = installed[9]
 	if id == 5:
 		truck.paint(Color("#4b6955"))
 	save_game()
@@ -856,7 +870,7 @@ func update_hud() -> void:
 	hud.navigation.text = "%s   %s   %d м" % [arrow, caption, position_on_map.distance_to(goal)]
 
 func menu(which: String) -> void:
-	var captions := {"main": "Rusty Pickup Simulator", "pause": "Пауза", "confirm": "Начать заново?", "post":"Сельская почта", "water":"Насосная № 2", "depot": "Доска заказов", "shop": "Запчасти и сервис", "upgrade": "Верстак тюнинга", "map": "Карта округа", "journal": "Журнал", "inventory": "Инвентарь", "settings": "Настройки", "station": "АЗС «Север»"}
+	var captions := {"main": "Rusty Pickup Simulator", "pause": "Пауза", "confirm": "Начать заново?", "post":"Сельская почта", "water":"Насосная № 2", "depot": "Доска заказов", "shop": "Автозапчасти", "parts":"Комплекты тюнинга", "fluids":"Масла и жидкости", "supplies":"Дорожные товары", "checkout":"Касса", "service":"Сервис", "upgrade": "Верстак тюнинга", "map": "Карта округа", "journal": "Журнал", "inventory": "Инвентарь", "settings": "Настройки", "station": "АЗС «Север»"}
 	hud.open(which, captions[which])
 	truck.motor.silence()
 	moped.motor.silence()
@@ -912,16 +926,10 @@ func menu(which: String) -> void:
 				var cost := ceili(amount * World.GAS_PRICE)
 				var label := "До полного" if litres == 24.0 else "%d л" % int(litres)
 				hud.button("%s   •   %.2f л за $%d" % [label, amount, cost], func(): if refuel(litres): menu("station"), not can_refuel() or cost == 0 or money < cost)
-		"shop":
-			hud.paragraph("В рюкзаке: пиво ×%d   •   сигареты ×%d" % [life.beers, life.cigarettes])
-			hud.button("Открыть рюкзак", func(): menu("inventory"))
-			hud.button("Бутылка пива • $5", func(): buy_supply(true), money < 5)
-			hud.button("Пачка сигарет • 10 шт. • $12", func(): buy_supply(false), money < 12)
-			hud.paragraph("Баланс $%d. Купленные детали устанавливаются на верстаке в гараже." % money)
-			for i in Workshop.UPGRADES.size():
-				var item: Array = Workshop.UPGRADES[i]
-				var cost := "куплено" if owned[i] else "$%d" % item[1]
-				hud.button("%s   %s   •   %s" % [item[0], cost, item[2]], func(): if purchase(i): menu("shop"), owned[i] or money < item[1])
+		"shop","parts","fluids","supplies","checkout":
+			store_page(which)
+		"service":
+			hud.paragraph("Баланс $%d • Состояние пикапа %d%%" % [money,roundi((1-wear)*100)])
 			var near := truck.position.distance_to(World.SHOP) < 13
 			hud.button("Бензин • до 24 л за $60", func(): service(false), not near or money < 60 or fuel >= 23.9)
 			hud.button("Ремонт • $90", func(): service(true), not near or money < 90 or wear < 0.01)
@@ -979,6 +987,46 @@ func menu(which: String) -> void:
 			map_control.draw.connect(func(): draw_map(map_control))
 	if which not in ["main", "pause", "confirm", "settings"]:
 		hud.button("Закрыть   Esc", hud.hide_menu)
+
+func store_page(which: String) -> void:
+	var store := world.store
+	var departments := ["parts","fluids","supplies"]
+	var navigation := hud.action_row()
+	for i in departments.size():
+		var tab: String = departments[i]
+		hud.button(store.SECTIONS[i],func(): menu(tab),which==tab,navigation)
+	hud.button("Корзина  $%d" % store.total(),func(): menu("checkout"),which=="checkout",navigation)
+	hud.button("Сервис",func(): menu("service"),false,navigation)
+	hud.paragraph("Баланс $%d" % money)
+	if which=="shop":
+		hud.paragraph("Выберите товары у стеллажей или в каталоге. Для оплаты подойдите к кассе в глубине зала.")
+		return
+	if which=="checkout":
+		if not store.receipt.is_empty():
+			hud.paragraph(store.receipt)
+		if store.basket.is_empty():
+			hud.paragraph("Корзина пуста")
+			return
+		for id: int in store.basket:
+			var item := store.product(id)
+			var row := hud.action_row()
+			hud.button("−",func(): store.adjust(self,id,-1); menu(which),false,row)
+			hud.button("+",func(): store.adjust(self,id,1); menu(which),store.basket[id]>=store.capacity(self,id),row)
+			row.add_child(hud.label("%s   ×%d   •   $%d" % [item[0],store.basket[id],item[1]*store.basket[id]],18))
+		var at_counter := hunter.position.distance_to(store.to_global(store.COUNTER))<1.8
+		if not at_counter:
+			hud.paragraph("Закройте каталог и подойдите к кассе с покупками.")
+		hud.button("Оплатить $%d" % store.total(),func(): store.checkout(self); menu(which),not at_counter or store.total()>money)
+		return
+	var ids: Array = range(Workshop.UPGRADES.size()) if which=="parts" else ([store.OIL,store.COOLANT,store.PETROL] if which=="fluids" else [store.BEER,store.SMOKES])
+	for id: int in ids:
+		var item := store.product(id)
+		var count := int(store.basket.get(id,0))
+		var capacity := store.capacity(self,id)
+		var info := "   •   в корзине %d" % count if count>0 else ""
+		if capacity==0:
+			info = "   •   уже куплено" if which=="parts" else "   •   канистра полна"
+		hud.button("%s   $%d   •   %s%s" % [item[0],item[1],item[2],info],func(): store.adjust(self,id,1); menu(which),count>=capacity)
 
 func map_point(pos: Vector3) -> Vector2:
 	return Vector2(400 + pos.x * 0.94, 62 - pos.z * 0.67)
@@ -1042,11 +1090,11 @@ func use_supply(kind: String) -> void:
 func service(repair: bool) -> void:
 	if truck.position.distance_to(World.SHOP) >= 13:
 		return
-	if repair and money >= 90:
+	if repair and money >= 90 and wear >= 0.01:
 		money -= 90
 		wear = 0
 		heat = minf(heat, 74)
-	elif not repair and money >= 60:
+	elif not repair and money >= 60 and fuel < 23.9:
 		money -= 60
 		fuel = 24
 	save_game()
@@ -1083,6 +1131,7 @@ func recover() -> void:
 	truck.speed = 0
 	truck.position = World.GARAGE
 	truck.rotation = Vector3(0,PI/2,0)
+	truck.reset_suspension()
 	if moped.hits_pickup(moped.position, truck):
 		moped.reset()
 	truck.hood.rotation.x = 0 if shop.assembled() else 1.13
@@ -1106,6 +1155,8 @@ func begin() -> void:
 	update_hud()
 
 func new_game() -> void:
+	world.store.basket.clear()
+	world.store.receipt=""
 	world.sites.restore({})
 	life.clear_action()
 	life.cigarettes = 0
@@ -1126,6 +1177,7 @@ func new_game() -> void:
 	owned.fill(false)
 	installed.fill(false)
 	shop.tuning.apply(installed)
+	truck.suspension.heavy_duty = installed[9]
 	props.goodbye = 0
 	world.traffic.recently_repaired = false
 	update_contract()
@@ -1162,7 +1214,7 @@ func save_game() -> void:
 	if not session:
 		return
 	var data := {
-		"version": 7, "district": world.sites.state.snapshot(), "glass_condition": glass_condition, "traffic": world.traffic.distances, "traffic_speeds": world.traffic.speeds, "rust": truck.rust, "stage": stage, "job_seconds": job_seconds, "beers": life.beers, "cigarettes": life.cigarettes, "bladder": life.bladder, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
+		"version": 8, "basket": world.store.basket, "body_tilt": [truck.rotation.x,truck.rotation.z] if truck.suspension.last.distance_to(truck.position)<0.1 else [], "district": world.sites.state.snapshot(), "glass_condition": glass_condition, "traffic": world.traffic.distances, "traffic_speeds": world.traffic.speeds, "rust": truck.rust, "stage": stage, "job_seconds": job_seconds, "beers": life.beers, "cigarettes": life.cigarettes, "bladder": life.bladder, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
 		"job": job, "completed": completed, "owned": owned, "installed": installed,
 		"paired": shop.paired, "inserted": shop.inserted, "bolts": shop.bolts, "reservoirs": shop.reservoirs, "canisters": shop.canisters, "held": shop.held,
 		"items": shop.loose_items().map(func(item): return pack(item.position)),
@@ -1182,9 +1234,11 @@ func save_game() -> void:
 
 func load_game() -> bool:
 	var data = JSON.parse_string(FileAccess.get_file_as_string(save_path))
-	if not data is Dictionary or int(data.get("version", 0)) not in [1, 2, 3, 4, 5, 6, 7]:
+	if not data is Dictionary or int(data.get("version", 0)) not in [1, 2, 3, 4, 5, 6, 7, 8]:
 		hud.paragraph("Сохранение не удалось прочитать.")
 		return false
+	world.store.basket.clear()
+	world.store.receipt=""
 	world.sites.restore(data.get("district",{}))
 	life.clear_action()
 	life.beers = maxi(0,int(data.get("beers",0)))
@@ -1233,12 +1287,19 @@ func load_game() -> bool:
 	shop.held = clampi(int(data.get("held", -1)), -5, Workshop.PARTS.size() - 1)
 	shop.refresh()
 	shop.tuning.apply(installed)
+	truck.suspension.heavy_duty = installed[9]
 	props.goodbye = 0
 	repair_time = 0
 	truck.paint(Color("#4b6955") if installed[5] else Pickup.PAINT)
 	truck.position = unpack(data.get("truck", []), World.GARAGE)
 	truck.rotation = Vector3(0,data.get("truck_yaw", PI / 2),0)
-	World.Hills.park_on_ground(truck,1.52)
+	var tilt = data.get("body_tilt",[])
+	if tilt is Array and tilt.size()==2 and absf(truck.position.y-World.Hills.height(truck.position))<3:
+		truck.rotation.x = clampf(tilt[0],-1,1)
+		truck.rotation.z = clampf(tilt[1],-1,1)
+	else:
+		World.Hills.park_on_ground(truck,1.52)
+	truck.reset_suspension()
 	last_gate_position = truck.position
 	truck.speed = 0
 	truck.hood.rotation.x = 1.13 if data.get("hood", false) else 0
@@ -1260,6 +1321,7 @@ func load_game() -> bool:
 	crank_left = 0
 	lift = 0
 	jump_speed = 0
+	world.store.restore_cart(self,data.get("basket",{}))
 	world.traffic.restore(data.get("traffic",[]),data.get("traffic_speeds",[]),truck,moped,hunter.position)
 	update_contract()
 	return true

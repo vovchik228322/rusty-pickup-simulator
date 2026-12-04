@@ -8,6 +8,7 @@ const GAS_PRICE := 3
 const STOPS := [Vector3(19, 0, -267), Vector3(-19, 0, -450), Vector3(265, 0, -347)]
 const STOP_NAMES := ["Ферма «Тихая»", "Лесопилка", "Озёрный причал"]
 const Hills := preload("res://highlands.gd")
+var store := preload("res://auto_store.gd").new()
 var traffic := preload("res://road_traffic.gd").new()
 const Sites := preload("res://district_sites.gd")
 var sites := Sites.new()
@@ -95,6 +96,36 @@ func blocked(at: Vector3, radius: float) -> bool:
 		if rect.grow(radius).has_point(Vector2(at.x, at.z)):
 			return true
 	return false
+
+# Surface normal points out of the contacted footprint. This preserves the
+# difference between sideswiping a wall and hitting it squarely.
+static func footprint_normal(point: Vector2, rect: Rect2) -> Vector3:
+	var delta := point-point.clamp(rect.position,rect.end)
+	if delta.length_squared()>0.000001:
+		return Vector3(delta.x,0,delta.y).normalized()
+	var margins := [point.x-rect.position.x,rect.end.x-point.x,point.y-rect.position.y,rect.end.y-point.y]
+	return [Vector3.LEFT,Vector3.RIGHT,Vector3.FORWARD,Vector3.BACK][margins.find(margins.min())]
+
+func pickup_contact(at: Vector3, radius: float, bike: Node3D) -> Dictionary:
+	var contact: Dictionary = traffic.contact_at(at,radius)
+	if not contact.is_empty():
+		return contact
+	var local := bike.to_local(at)
+	var bike_rect := Rect2(-0.43,-1.0,0.86,2.0)
+	if bike_rect.grow(radius).has_point(Vector2(local.x,local.z)):
+		var n := footprint_normal(Vector2(local.x,local.z),bike_rect)
+		return {"normal":n.rotated(Vector3.UP,bike.rotation.y),"velocity":-bike.transform.basis.z*bike.speed}
+	var p := Vector2(at.x,at.z)
+	for rect in obstacles:
+		if rect.grow(radius).has_point(p):
+			return {"normal":footprint_normal(p,rect),"velocity":Vector3.ZERO}
+	for person in people:
+		var delta := (at-person.position).slide(Vector3.UP)
+		if delta.length_squared()<pow(radius+0.29,2):
+			return {"normal":delta.normalized(),"velocity":Vector3.ZERO}
+	if absf(at.x)>1480 or absf(at.z)>1480:
+		return {"normal":Vector3(-signf(at.x),0,0) if absf(at.x)>1480 else Vector3(0,0,-signf(at.z)),"velocity":Vector3.ZERO}
+	return {}
 
 # Window trim and glazing are scenery. The supporting wall supplies the collision.
 func facade_window(parent: Node3D, at: Vector3, width: float, height: float, facing := 0.0) -> void:
@@ -261,7 +292,10 @@ func build() -> void:
 		box(self, GARAGE + Vector3(3.55 + (i % 3) * 0.65, 0.25 + (i / 3) * 0.45, -5.84), Vector3(0.6, 0.49, 0.58), Color("#9b7a56").darkened((i % 3) * 0.08))
 	gas_station()
 	building(DEPOT + Vector3(0, 0, -8), "ПЕРЕВОЗКИ", Color("#ba9d6f"))
-	building(SHOP + Vector3(0, 0, -8), "ЗАПЧАСТИ  /  СЕРВИС", Color("#618284"))
+	add_child(store)
+	store.build(self,SHOP+Vector3(0,0,-8))
+	Hills.build_test_ramps(self)
+	placard(store,Vector3(3.43,2.69,4.63),"ПРОБА ПОДВЕСКИ",0.0058)
 	for i in STOPS.size():
 		building(STOPS[i] + Vector3(0, 0, -8), STOP_NAMES[i].to_upper(), Color("#817766").lightened(i * 0.09))
 		for j in 3:
@@ -331,6 +365,7 @@ func build() -> void:
 	add_grass()
 	add_child(traffic)
 	traffic.build(self)
+	traffic.rider(store,Vector3(-3.76,0.81,-3.84),Color("#626d52"),false)
 
 func build_crop_rows() -> void:
 	var strips := SurfaceTool.new()

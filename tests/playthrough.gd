@@ -208,6 +208,128 @@ func test_county(game: Game) -> void:
 	traffic.place(0)
 	check(game.load_game() and traffic.cars[0].position.is_equal_approx(saved_car), "Traffic position not restored")
 
+func test_drivetrain_and_store(game: Game) -> void:
+	var road := Vector3(0,0,320)
+	var truck := game.truck
+	game.hud.hide_menu()
+	game.riding=false
+	game.driving=true
+	game.ignition=false
+	game.world.obstacles.append(Rect2(-4,road.z-0.4,8,0.4))
+	var previous := -1.0
+	for approach in [1.0,5.0,14.0,24.0,-14.0]:
+		truck.position=road+Vector3.BACK*2.35
+		truck.rotation=Vector3(0,PI if approach<0 else 0.0,0)
+		truck.suspension.reset()
+		truck.last_contact_normal=Vector3.ZERO
+		truck.speed=approach
+		game.wear=0
+		game.drive_step(STEP,0,0,false)
+		check(is_zero_approx(game.wear) if approach==1 else game.wear>0,"Impact threshold or reverse collision failed")
+		if approach>0:
+			check(game.wear>previous,"Faster impact should cause more damage")
+			previous=game.wear
+	truck.position=road+Vector3.BACK*1.35
+	truck.rotation=Vector3(0,deg_to_rad(68),0)
+	truck.reset_suspension()
+	truck.speed=14
+	game.wear=0
+	game.drive_step(STEP,0,0,false)
+	check(truck.speed>8 and game.wear>0 and game.wear<0.03,"Sideswipe did not retain tangential speed or scale damage by angle")
+	game.world.obstacles.pop_back()
+	var traffic := game.world.traffic
+	var npc := traffic.cars[0]
+	traffic.speeds[0]=9
+	var tail_damage := 0.0
+	for head_on in [false,true]:
+		truck.rotation=Vector3(0,npc.rotation.y+(PI if head_on else 0.0),0)
+		truck.position=npc.to_global(Vector3(0,0,-4.24 if head_on else 4.24))
+		truck.suspension.reset()
+		truck.last_contact_normal=Vector3.ZERO
+		truck.speed=13
+		game.wear=0
+		game.drive_step(STEP,0,0,false)
+		if head_on:
+			check(game.wear>tail_damage*5,"Head-on relative speed not applied")
+		else:
+			tail_damage=game.wear
+			check(tail_damage>0,"Rear contact not registered")
+	# Drive over the marked shop ramps using the normal game-step entry point.
+	truck.position=Vector3(-6,0,-120.37)
+	truck.rotation=Vector3(0,PI/2,0)
+	truck.reset_suspension()
+	truck.speed=4.0
+	game.ignition=true
+	var stagger := 0.0
+	for i in 100:
+		game.drive_step(STEP,0.45,0,false)
+		stagger=maxf(stagger,absf(truck.suspension.travel[0]-truck.suspension.travel[1]))
+	check(truck.position.x<-12 and stagger>0.065,"Staggered ramps did not articulate the front wheels")
+	game.ignition=false
+	var models := {}
+	for car in traffic.cars:
+		models[car.get_meta("model")]=true
+		check(car.get_meta("wheels").size()==4,"Incomplete traffic vehicle")
+	check(models.size()==6,"Traffic body types are repeated")
+	truck.position=Vector3(0,0,180)
+	truck.rotation=Vector3.ZERO
+	truck.suspension.reset()
+	for i in 180:
+		truck.suspension.advance(truck,STEP,0,0,0.32)
+	check(truck.suspension.travel[2]>truck.suspension.travel[0]+0.02,"Load failed to compress the rear suspension")
+	var stock_travel := truck.suspension.travel[2]
+	truck.suspension.heavy_duty=true
+	for i in 180:
+		truck.suspension.advance(truck,STEP,0,0,0.32)
+	check(truck.suspension.travel[2]<stock_travel-0.003,"Heavy springs have no effect")
+	truck.suspension.heavy_duty=false
+	truck.position=Vector3(-150,0,109)
+	World.Hills.park_on_ground(truck,1.52)
+	truck.suspension.reset()
+	for i in 180:
+		truck.suspension.advance(truck,STEP,0,0,0)
+	truck.position.y+=0.12
+	truck.suspension.advance(truck,STEP,0,0,0)
+	var first_y := truck.position.y
+	for i in 180:
+		truck.suspension.advance(truck,STEP,0,0,0)
+	check(truck.position.y<first_y-0.04 and absf(truck.suspension.velocity)<0.02,"Spring-damper failed to settle")
+	check(Array(truck.suspension.travel).max()-Array(truck.suspension.travel).min()>0.001,"Wheels do not travel independently")
+	var store := game.world.store
+	game.driving=false
+	game.riding=false
+	game.money=1000
+	game.owned[9]=false
+	game.installed[9]=false
+	game.shop.canisters[0]=65
+	var beers := game.life.beers
+	for z in range(-1,7):
+		check(game.can_walk(store.to_global(Vector3(0,0,z))),"Store aisle blocked")
+	game.hunter.position=store.to_global(store.AISLES[0])
+	game.update_camera()
+	game.interact()
+	check(game.hud.mode=="parts","Shelf did not open its department")
+	check(store.adjust(game,9,1) and not store.adjust(game,9,1),"Duplicate kit allowed")
+	check(store.adjust(game,store.OIL,2) and not store.adjust(game,store.OIL,1),"Reservoir limit ignored")
+	check(store.adjust(game,store.BEER,3) and store.adjust(game,store.BEER,-1),"Cart quantities failed")
+	store.basket.clear()
+	check(game.load_game() and store.total()==804,"Unpaid basket lost on reload")
+	check(not store.checkout(game) and game.money==1000,"Charged away from till")
+	game.hud.hide_menu()
+	game.hunter.position=store.to_global(store.COUNTER)
+	game.update_camera()
+	game.interact()
+	check(game.hud.mode=="checkout","Counter inaccessible")
+	game.money=100
+	check(not store.checkout(game) and not game.owned[9] and store.basket.size()==3,"Insufficient payment partially applied")
+	game.money=1000
+	check(store.checkout(game) and game.money==196 and game.life.beers==beers+2 and game.shop.canisters[0]==100 and game.owned[9],"Mixed purchase or change incorrect")
+	check(not store.checkout(game),"Repeated checkout charged twice")
+	truck.position=World.GARAGE
+	check(game.fit(9) and truck.suspension.heavy_duty,"Purchased suspension could not be installed")
+	game.installed[9]=false
+	check(game.load_game() and game.installed[9] and truck.suspension.heavy_duty,"Suspension kit lost on load")
+
 func test_district(game: Game) -> void:
 	var sites := game.world.sites
 	var state := sites.state
@@ -560,7 +682,7 @@ func run() -> void:
 	var old_file := FileAccess.open(game.save_path, FileAccess.WRITE)
 	old_file.store_string(JSON.stringify(previous))
 	old_file.close()
-	check(game.load_game() and game.installed.size() == 9 and game.shop.tuning.kits[0].visible and not game.shop.tuning.kits[8].visible, "0.5 save failed to migrate installed kits")
+	check(game.load_game() and game.installed.size() == game.shop.UPGRADES.size() and game.shop.tuning.kits[0].visible and not game.shop.tuning.kits[8].visible, "0.5 save failed to migrate installed kits")
 	var legacy := FileAccess.open(game.save_path, FileAccess.WRITE)
 	legacy.store_string(JSON.stringify({"version": 1, "fuel": 18, "liquid": [true, false, true]}))
 	legacy.close()
@@ -608,8 +730,11 @@ func run() -> void:
 	game.radio.stop()
 	DirAccess.remove_absolute(music_path.path_join("sample.wav"))
 	DirAccess.remove_absolute(music_path)
+	test_drivetrain_and_store(game)
 	DirAccess.remove_absolute(game.save_path)
 	game.queue_free()
 	await process_frame
+	# Let the audio mixer release the last collision playback before shutting down the test process.
+	await create_timer(0.20).timeout
 	print("PLAYTHROUGH: ", "PASS" if failures == 0 else "%d failures" % failures)
 	quit(0 if failures == 0 else 1)

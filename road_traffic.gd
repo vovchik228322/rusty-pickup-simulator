@@ -125,8 +125,17 @@ func work_pickup(color: Color) -> Node3D:
 func build(map) -> void:
 	world = map
 	var colors := ["#687f8c","#a36e48","#768165","#b9aa89","#804d46","#637c76"]
+	var styles := ["Седан","Универсал","Пикап","Почтовый фургон","Бортовой грузовик","Вездеход"]
 	for i in STARTS.size():
-		var car := work_pickup(Color(colors[i])) if i in [2,4] else vehicle(Color(colors[i]), i%2==1)
+		var car: Node3D
+		if i<2:
+			car=vehicle(Color(colors[i]),i==1)
+		elif i==2:
+			car=work_pickup(Color(colors[i]))
+			car.set_meta("wheel_radius",0.425)
+		else:
+			car=preload("res://fleet.gd").utility(self,styles[i],Color(colors[i]))
+		car.set_meta("model",styles[i])
 		cars.append(car)
 		tyres.append(car.get_meta("wheels"))
 		distances.append(STARTS[i])
@@ -180,6 +189,17 @@ func occupies(car: Node3D, at: Vector3, padding: float) -> bool:
 	var local := car.to_local(at)
 	return absf(local.x) < 1.0+padding and absf(local.z) < float(car.get_meta("half_length",2.12))+padding
 
+func contact_at(at: Vector3, radius: float) -> Dictionary:
+	for i in range(-1,cars.size()):
+		var car := stranded if i<0 else cars[i]
+		if not car or not car.visible or not occupies(car,at,radius):
+			continue
+		var half_length := float(car.get_meta("half_length",2.12))
+		var local := car.to_local(at)
+		var normal: Vector3 = world.footprint_normal(Vector2(local.x,local.z),Rect2(-1,-half_length,2,2*half_length))
+		return {"normal":normal.rotated(Vector3.UP,car.rotation.y),"velocity":Vector3.ZERO if i<0 else -car.transform.basis.z*speeds[i]}
+	return {}
+
 func blocked(at: Vector3, radius: float) -> bool:
 	for car in cars:
 		if occupies(car,at,radius):
@@ -215,4 +235,4 @@ func advance(dt: float, truck: Node3D, bike: Node3D, foot: Vector3, walking: boo
 		distances[i] = fposmod(distances[i]+speeds[i]*dt,LAP)
 		place(i)
 		for wheel: Node3D in tyres[i]:
-			wheel.rotate_x(-speeds[i]*dt/0.35)
+			wheel.rotate_x(-speeds[i]*dt/float(cars[i].get_meta("wheel_radius",0.35)))

@@ -6,6 +6,8 @@ const PAINT := Color("#974e35")
 const DARK := Color("#272c2a")
 const STEEL := Color("#9b9c8b")
 
+var suspension := preload("res://suspension.gd").new()
+var payload := 0.0
 var bump_acceleration := 0.0
 var speed := 0.0
 var steering := 0.0
@@ -26,6 +28,8 @@ var paint_faces: Dictionary = {}
 var steering_wheel: Node3D
 var speed_hand: Node3D
 var tach_hand: Node3D
+var crash_sound := AudioStreamPlayer3D.new()
+var last_contact_normal := Vector3.ZERO
 var motor := preload("res://motor_audio.gd").new()
 var world
 
@@ -65,6 +69,7 @@ func build(map) -> void:
 		var tire: Node3D = model.get_node(wheel_name)
 		world.surfaces.dress_tyre(tire,0.425)
 		var hub := pivot(tire.position)
+		suspension.add_hub(hub,world)
 		tire.reparent(hub, true)
 		wheels.append(tire)
 		if wheel_name.begins_with("Front"):
@@ -87,10 +92,18 @@ func build(map) -> void:
 	for x in [-0.42, 0.42]:
 		world.box(cargo, Vector3(x, 0.58, 0), Vector3(0.09, 0.045, 1.02), Color("#d4ae75"))
 	cargo.hide()
+	add_child(crash_sound)
+	crash_sound.stream = preload("res://assets/chassis_impact.wav")
+	crash_sound.position = Vector3(0,0.68,0)
 	motor.position = Vector3(0, 0.7, -1.02)
 	add_child(motor)
 	motor.build(4)
 	paint(PAINT)
+
+func reset_suspension() -> void:
+	suspension.reset()
+	last_contact_normal=Vector3.ZERO
+	crash_sound.stop()
 
 func pivot(at: Vector3, parent: Node3D = null) -> Node3D:
 	var node := Node3D.new()
@@ -123,7 +136,9 @@ func instruments(rpm: float, fuel: float, heat: float, gear: int) -> void:
 func sound(active: bool, rpm: float, throttle: float) -> void:
 	motor.update_motor(active, rpm, throttle)
 
-func drive(dt: float, throttle: float, turn: float, braking: bool, torque: float, grip: float, limit: float, brakes: float, moped: Node3D) -> bool:
+func drive(dt: float, throttle: float, turn: float, braking: bool, torque: float, grip: float, limit: float, brakes: float, moped: Node3D) -> float:
+	var previous_speed := speed
+	var previous_yaw := rotation.y
 	var asphalt := Hills.asphalt(position)
 	var dirt := Hills.dirt_lane(position)
 	var terrain := 1.0 if asphalt else (0.8 if dirt else 0.53)
@@ -149,7 +164,7 @@ func drive(dt: float, throttle: float, turn: float, braking: bool, torque: float
 			target = lerpf(target,minf(limit,field_limit),field)
 		elif throttle < 0:
 			target /= 1.0+loss+climb
-		var acceleration := torque*terrain/(1.0+loss+2.5*climb)
+		var acceleration := torque*terrain*lerpf(0.28,1.0,suspension.contact)/(1.0+loss+2.5*climb)
 		speed = move_toward(speed,target,dt*(resistance if absf(speed)>absf(target) else acceleration))
 	else:
 		speed = move_toward(speed, 0, dt * resistance)
@@ -161,22 +176,56 @@ func drive(dt: float, throttle: float, turn: float, braking: bool, torque: float
 	var slip := clampf(profile.y,-1,1)*field*(1.0-grip)*minf(absf(speed)*0.20,2.0)
 	var next := position + (forward*speed/sqrt(1+profile.x*profile.x) - right*slip)*dt
 	next.y = Hills.height(next)
-	var impact: bool = world.blocked(next + forward * 1.60, 0.91) or world.blocked(next - forward * 1.56, 0.91)
-	var bike := to_local(moped.position - (next - position))
-	if absf(bike.x) < 1.45 and absf(bike.z) < 2.88:
-		impact = true
-	if impact:
-		var damaging := absf(speed) > 2.8
-		speed = 0
-		return damaging
-	odometer += position.distance_to(next)
-	position = next
-	rotation.x = lerp_angle(rotation.x,atan(profile.x),minf(1,dt*11))
-	rotation.z = lerp_angle(rotation.z,atan(profile.y),minf(1,dt*10))
+	var horizontal := (next-position).slide(Vector3.UP)
+	var velocity := horizontal/dt
+	var severity := 0.0
+	var hit_normal := Vector3.ZERO
+	for offset in [1.60,0.0,-1.56]:
+		var probe: Vector3 = next+forward*offset
+		var contact_info: Dictionary = world.pickup_contact(probe,0.91,moped)
+		if contact_info.is_empty():
+			continue
+		var normal: Vector3 = contact_info.normal
+		var relative: Vector3 = velocity-contact_info.velocity
+		var closing := -relative.dot(normal)
+		if closing <= 0.0:
+			continue
+		if closing>severity:
+			severity=closing
+			hit_normal=normal
+	if severity>0:
+		rotation.y = previous_yaw
+		var tangent := velocity.slide(hit_normal)
+		# A sideswipe retains motion along the obstacle. A second wall may block that path.
+		if tangent.length_squared()>0.0001:
+			var heading := Vector3.FORWARD.rotated(Vector3.UP,rotation.y)
+			for offset in [1.60,0.0,-1.56]:
+				var side_contact: Dictionary = world.pickup_contact(position+tangent*dt+heading*offset,0.91,moped)
+				if not side_contact.is_empty() and tangent.dot(side_contact.normal)<-0.01:
+					tangent=Vector3.ZERO
+					break
+		position+=tangent*dt
+		odometer+=tangent.length()*dt
+		var rebound := minf(severity*0.09,1.4) if severity>3.0 else 0.0
+		speed=(tangent+hit_normal*rebound).dot(forward)
+	else:
+		odometer += horizontal.length()
+		position.x = next.x
+		position.z = next.z
+	var acceleration := clampf((speed-previous_speed)/dt,-24,14)
+	var lateral := speed*wrapf(rotation.y-previous_yaw,-PI,PI)/dt
+	suspension.advance(self,dt,acceleration,lateral,payload)
+	bump_acceleration = maxf(bump_acceleration,maxf(0,suspension.vertical_acceleration-5.0))
 	for hub in front_wheels:
 		hub.rotation.y = -steering * 0.47
 	for tire in wheels:
 		tire.rotate_x(-speed * dt / 0.43)
 	for lamp in brake_lights:
 		lamp.material_override = world.material(Color("#ff6046") if braking else Color("#782d27"))
-	return false
+	var impact_speed := severity if last_contact_normal.dot(hit_normal)<0.7 else 0.0
+	last_contact_normal = hit_normal
+	if impact_speed>1.0:
+		crash_sound.volume_db = lerpf(-22.0,-1.0,clampf(impact_speed/20.0,0,1))
+		crash_sound.pitch_scale = lerpf(1.35,0.82,clampf(impact_speed/20.0,0,1))
+		crash_sound.play()
+	return impact_speed

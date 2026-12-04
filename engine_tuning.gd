@@ -64,6 +64,12 @@ func build(workshop) -> void:
 		parts.tube(cooler,Vector3(side*0.087,0.08,0),Vector3(side*0.087,0.11,0.12),0.013,BLUE)
 		parts.tube(cooler,Vector3(side*0.087,0.11,0.12),Vector3(-0.24,-0.02,0.16+side*0.04),0.013,HOSE)
 
+	var shocks := kit(9,workshop.truck,Vector3.ZERO)
+	for anchor: Vector3 in workshop.truck.suspension.anchors:
+		var top := Vector3(anchor.x*0.68,0.87,anchor.z)
+		parts.tube(shocks,top-Vector3.UP*0.19,top,0.054,BLUE)
+		parts.tube(shocks,top-Vector3.UP*0.31,top-Vector3.UP*0.19,0.024,ALLOY)
+
 func apply(installed: Array[bool]) -> void:
 	for id in kits:
 		kits[id].visible = installed[id]
