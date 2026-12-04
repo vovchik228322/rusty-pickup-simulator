@@ -11,8 +11,9 @@ config_version=5
 [application]
 
 config/name="Rusty Pickup Simulator"
-config/version="0.9.0"
+config/version="0.9.1"
 run/main_scene="res://main.tscn"
+run/max_fps=165
 config/features=PackedStringArray("4.4")
 
 [display]
@@ -20,6 +21,7 @@ config/features=PackedStringArray("4.4")
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
+window/vsync/vsync_mode=0
 
 [rendering]
 
