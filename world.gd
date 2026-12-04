@@ -171,10 +171,6 @@ func build() -> void:
 	sunlight = sun
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 56.0
-	box(self, Vector3(0, -0.55, 0), Vector3(3000, 1, 3000), Color("#747d4e"))
-	box(self, Vector3(0, -0.023, -42), Vector3(10, 0.05, 1120), Color("#4c5151"))
-	box(self, Vector3(11.5, -0.015, ROAD_Z), Vector3(25, 0.05, 7), Color("#a78d60"))
-	box(self, Vector3(269.5, -0.015, ROAD_Z), Vector3(59, 0.05, 7), Color("#a78d60"))
 	Hills.build(self)
 	for x in [-4.6, 4.6]:
 		box(self, Vector3(x, 0.006, -42), Vector3(0.10, 0.012, 1120), Color("#b4b1a1"))
@@ -230,10 +226,10 @@ func build() -> void:
 	water.shader = preload("res://assets/lake.gdshader")
 	lake.material_override = water
 	obstacles.append(Rect2(286, -473, 160, 116))
-	for row in 13:
-		box(self, Vector3(70 + row * 3.8, 0.024, -282), Vector3(1.8, 0.09, 53), Color("#8d8052").lightened((row % 3) * 0.065))
+	build_crop_rows()
 	for i in 12:
 		var at := Vector3(35 + (i % 6) * 4.8, 0.63, -246 + (i / 6) * 5.0)
+		at.y += Hills.height(at)
 		var bale := cylinder(self, at, 0.62, 0.62, 1.13, Color("#c0a266"), 10)
 		bale.rotation.z = PI / 2
 	for i in 11:
@@ -291,6 +287,23 @@ func build() -> void:
 	add_grass()
 	add_child(traffic)
 	traffic.build(self)
+
+func build_crop_rows() -> void:
+	var strips := SurfaceTool.new()
+	strips.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for row in 13:
+		var x := 70 + row*3.8
+		for j in range(53):
+			for corner in [Vector2(0,0),Vector2(1,0),Vector2(1,1),Vector2(0,0),Vector2(1,1),Vector2(0,1)]:
+				var p := Vector3(x+corner.x*1.35,0,-308.5+j+corner.y)
+				p.y = Hills.height(p)+0.085
+				strips.set_normal(Vector3(-Hills.grade(p,Vector3.RIGHT),1,-Hills.grade(p,Vector3.BACK)).normalized())
+				strips.add_vertex(p)
+	strips.index()
+	var crop := MeshInstance3D.new()
+	crop.mesh = strips.commit()
+	crop.material_override = material(Color("#8d8052"))
+	add_child(crop)
 
 func add_grass() -> void:
 	var blade := SurfaceTool.new()

@@ -208,11 +208,135 @@ func test_county(game: Game) -> void:
 	traffic.place(0)
 	check(game.load_game() and traffic.cars[0].position.is_equal_approx(saved_car), "Traffic position not restored")
 
+func test_glass(game: Game) -> void:
+	game.driving = true
+	game.ignition = true
+	game.truck.position = World.DEPOT
+	check(game.accept(9) and game.props.rack.visible and game.intact_panes()==8,"Glass rack not loaded")
+	game.truck.position = Vector3(2,0,350)
+	game.truck.rotation = Vector3.ZERO
+	game.truck.speed = 14
+	for i in 180:
+		game.drive_step(STEP,1,0,false)
+	check(game.reward_due()==1600 and game.glass_condition==1,"Smooth highway damaged glass")
+	game.truck.position = game.destination()
+	game.truck.speed = 0
+	var balance := game.money
+	game.interact()
+	check(game.money==balance+1600 and not game.props.rack.visible,"Intact shipment payout")
+	game.truck.position = World.DEPOT
+	check(game.accept(9),"Fragile job could not be repeated")
+	var field := Vector3(-108,0,-195)
+	game.truck.position = field
+	World.Hills.park_on_ground(game.truck,1.52)
+	game.truck.rotation.y = -0.65
+	game.truck.speed = 18
+	for i in 180:
+		game.drive_step(STEP,0,0,false)
+		if game.intact_panes()<8:
+			break
+	check(game.job==9 and game.intact_panes()>0 and game.intact_panes()<8,"Fast field crossing did not damage shipment")
+	var remaining := game.intact_panes()
+	game.save_game()
+	game.glass_condition = 1
+	check(game.load_game() and game.intact_panes()==remaining and not game.props.panes[7].visible,"Broken sheets lost on reload")
+	balance = game.money
+	game.truck.position = game.destination()
+	game.interact()
+	check(game.money==balance+200*remaining and not game.deliver(),"Partial shipment payout")
+	game.truck.position = World.DEPOT
+	game.accept(9)
+	game.truck.bump_acceleration = 0
+	balance = game.money
+	for i in 4:
+		if game.job>=0:
+			game.shake_glass(STEP,13)
+	check(game.job==-1 and game.money==balance and not game.props.rack.visible,"Wrecked cargo still payable")
+
+func test_fields_and_reverse(game: Game) -> void:
+	var road_distance := 0.0
+	for x: float in [2,-150]:
+		var start := Vector3(x,0,105)
+		game.truck.position = start
+		game.truck.position.y = World.Hills.height(start)
+		game.truck.rotation = Vector3(0,PI,0)
+		game.truck.speed = 0
+		game.ignition = true
+		var peak_roll := 0.0
+		for i in 720:
+			game.drive_step(STEP,1,0,false)
+			peak_roll = maxf(peak_roll,absf(game.truck.rotation.z))
+		var distance := game.truck.position.z-start.z
+		if x == 2:
+			road_distance = distance
+			check(peak_roll < 0.001 and road_distance > 160,"Highway crossing impeded")
+		else:
+			check(distance > 12 and distance < road_distance*0.65,"Field should be traversable but slower than the highway")
+			check(peak_roll > 0.15 and absf(game.truck.position.x-x)>0.25,"No sidehill roll or drift")
+	await physics_frame
+	for point: Vector3 in [Vector3(-150,0,105),Vector3(187.2,0,-184.7),Vector3(1280.5,0,830.2),Vector3(-999,0,-1101)]:
+		point.y = World.Hills.height(point)
+		var ray := PhysicsRayQueryParameters3D.create(point+Vector3.UP*0.4,point-Vector3.UP*0.4)
+		var hit := game.get_world_3d().direct_space_state.intersect_ray(ray)
+		check(not hit.is_empty() and absf(hit.position.y-point.y)<0.008,"Rendered terrain collider and wheel height disagree")
+		game.hunter.position = point+Vector3.UP
+		game.walk_step(STEP)
+		check(absf(game.hunter.position.y-point.y)<0.008,"Walking did not follow field")
+	for pad: Vector3 in [World.GARAGE,World.SHOP,World.GAS,World.DEPOT,World.STOPS[0],World.STOPS[1],World.STOPS[2]]:
+		check(is_zero_approx(World.Hills.height(pad)),"Terrain intrudes into a mission site")
+
+	# A 0.6 save can contain a pickup and dropped items on formerly level ground.
+	var old_field := Vector3(-172,0,131)
+	game.truck.position = old_field
+	game.shop.bench[0].position = old_field+Vector3.UP*0.09
+	game.moped.position = old_field+Vector3.RIGHT*4
+	game.save_game()
+	check(game.load_game() and is_equal_approx(game.truck.position.y,World.Hills.height(old_field)), "Parked pickup did not settle on new relief")
+	check(is_equal_approx(game.shop.bench[0].position.y,World.Hills.height(old_field)+0.09),"Saved part stranded under new terrain")
+	check(is_equal_approx(game.moped.position.y,World.Hills.height(game.moped.position)) and absf(game.moped.rotation.x)+absf(game.moped.rotation.z)>0.01, "Saved moped missing hillside attitude")
+
+	game.riding = true
+	game.driving = false
+	game.truck.position = World.GARAGE
+	var bike := game.moped
+	bike.position = Vector3(2,0,240)
+	bike.rotation = Vector3.ZERO
+	bike.speed = 4.5
+	var start := bike.position
+	for i in 30:
+		bike.ride(STEP,-1,0,false,game.truck)
+	check(bike.speed < 0.1 and bike.position.z < start.z,"S failed to brake forward motion")
+	var stop := bike.position
+	for i in 170:
+		bike.ride(STEP,-1,0,false,game.truck)
+	check(is_equal_approx(bike.speed,-bike.REVERSE_LIMIT) and bike.position.z-stop.z>4,"S failed to engage limited reverse")
+	bike.ride(STEP,-1,1,false,game.truck)
+	check(bike.rotation.y>0,"Reverse steering sign incorrect")
+	game.update_hud()
+	check(game.hud.details.text.contains("Задний ход"),"Reverse HUD missing")
+	game.key(KEY_F)
+	check(game.riding,"Dismounted while reversing")
+	for i in 50:
+		bike.ride(STEP,-1,0,true,game.truck)
+	check(is_zero_approx(bike.speed),"Space did not hold stopped against reverse input")
+	game.truck.position = Vector3(2,0,250)
+	game.truck.rotation = Vector3.ZERO
+	bike.position = Vector3(2,0,246)
+	bike.rotation = Vector3.ZERO
+	for i in 160:
+		bike.ride(STEP,-1,0,false,game.truck)
+	check(bike.speed==0 and bike.position.z<247,"Reversed through parked pickup")
+	for i in 60:
+		bike.ride(STEP,1,0,false,game.truck)
+	check(bike.speed>1 and bike.position.z<246,"Could not drive away from obstacle")
+
 func run() -> void:
 	var game := Game.new()
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.save_path = "user://playthrough-test.json"
+	game.new_game()
+	await test_fields_and_reverse(game)
 	game.new_game()
 	check(game.money == 500 and not game.purchase(0), "Incorrect starting balance or purchase without funds")
 	check(not game.ignition and game.moped.position.is_equal_approx(Game.Moped.START), "Moped missing at new game")
@@ -364,6 +488,7 @@ func run() -> void:
 	check(game.shop.canisters == [75.0, 75.0, 75.0] and game.shop.reservoirs == [25.0, 25.0], "Liquid percentages did not survive load")
 	await test_update(game)
 	await test_county(game)
+	test_glass(game)
 	var previous: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(game.save_path))
 	previous["version"] = 4
 	previous["installed"] = [true,false,false,false,false,false]

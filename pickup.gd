@@ -1,10 +1,12 @@
 extends Node3D
 
+const Hills := preload("res://highlands.gd")
 const START := Vector3(19, 0, 10)
 const PAINT := Color("#974e35")
 const DARK := Color("#272c2a")
 const STEEL := Color("#9b9c8b")
 
+var bump_acceleration := 0.0
 var speed := 0.0
 var steering := 0.0
 var odometer := 0.0
@@ -118,27 +120,43 @@ func sound(active: bool, rpm: float, throttle: float) -> void:
 	motor.update_motor(active, rpm, throttle)
 
 func drive(dt: float, throttle: float, turn: float, braking: bool, torque: float, grip: float, limit: float, brakes: float, moped: Node3D) -> bool:
-	var asphalt := absf(position.x) < 5
-	var dirt := absf(position.z + 347) < 3.6 or absf(position.z - 10) < 4
+	var asphalt := Hills.asphalt(position)
+	var dirt := Hills.dirt_lane(position)
 	var terrain := 1.0 if asphalt else (0.8 if dirt else 0.53)
+	var forward := Vector3.FORWARD.rotated(Vector3.UP,rotation.y)
+	var profile := Hills.wheel_profile(position,forward,1.52)
+	bump_acceleration = profile.z*speed*speed/1.52
+	var field := Hills.field_weight(position)
+	var roughness := clampf(0.65*absf(profile.x)+0.75*absf(profile.y)+1.85*profile.z,0,1)*field
+	var travel := signf(throttle) if throttle != 0 else signf(speed)
+	var climb := maxf(0,profile.x*travel)*field
+	var loss := (1.0-0.45*grip)*roughness
 	steering = move_toward(steering, turn, dt * 4.5)
-	var resistance := 0.55 if asphalt else (1.1 if dirt else 2.15)
+	var resistance := (0.55 if asphalt else (1.1 if dirt else 2.15)) + loss*3.4
 	if braking:
 		speed = move_toward(speed, 0, dt * brakes)
 	elif throttle != 0 and signf(throttle) != signf(speed) and absf(speed) > 0.3:
 		speed = move_toward(speed, 0, dt * brakes * 0.8)
 	elif throttle != 0:
 		var target := (limit if throttle > 0 else -6.5) * (0.65 + 0.35 * terrain)
-		speed = move_toward(speed, target, dt * torque * terrain)
+		if field > 0 and throttle > 0:
+			# A rough section can force a downshift, while a smoother line permits an upshift.
+			var field_limit := 21.0/(1.0+2.4*loss+2.2*climb)
+			target = lerpf(target,minf(limit,field_limit),field)
+		elif throttle < 0:
+			target /= 1.0+loss+climb
+		var acceleration := torque*terrain/(1.0+loss+2.5*climb)
+		speed = move_toward(speed,target,dt*(resistance if absf(speed)>absf(target) else acceleration))
 	else:
 		speed = move_toward(speed, 0, dt * resistance)
-	var forward_ground := Vector3(-sin(rotation.y),0,-cos(rotation.y))
-	var slope := preload("res://highlands.gd").grade(position,forward_ground)
-	if not braking and absf(speed) > 0.12:
-		speed -= 4.2 * slope * dt
+	if not braking and absf(speed)>0.12:
+		speed -= 4.2*profile.x*dt*(1.0-field if throttle != 0 else 1.0)
 	rotation.y -= steering * clampf(speed / 5.5, -0.75, 1.0) * (1.48 - clampf(absf(speed) / 48, 0, 0.67)) * lerpf(terrain, 1.0, grip) * dt
-	var next := position - transform.basis.z * speed * dt
-	var forward := -transform.basis.z
+	forward = Vector3.FORWARD.rotated(Vector3.UP,rotation.y)
+	var right := Vector3(-forward.z,0,forward.x)
+	var slip := clampf(profile.y,-1,1)*field*(1.0-grip)*minf(absf(speed)*0.20,2.0)
+	var next := position + (forward*speed/sqrt(1+profile.x*profile.x) - right*slip)*dt
+	next.y = Hills.height(next)
 	var impact: bool = world.blocked(next + forward * 1.60, 0.91) or world.blocked(next - forward * 1.56, 0.91)
 	var bike := to_local(moped.position - (next - position))
 	if absf(bike.x) < 1.45 and absf(bike.z) < 2.88:
@@ -149,9 +167,8 @@ func drive(dt: float, throttle: float, turn: float, braking: bool, torque: float
 		return damaging
 	odometer += position.distance_to(next)
 	position = next
-	position.y = preload("res://highlands.gd").height(position)
-	rotation.x = atan(slope)
-	rotation.z = atan(preload("res://highlands.gd").grade(position,Vector3.RIGHT.rotated(Vector3.UP,rotation.y)))
+	rotation.x = lerp_angle(rotation.x,atan(profile.x),minf(1,dt*11))
+	rotation.z = lerp_angle(rotation.z,atan(profile.y),minf(1,dt*10))
 	for hub in front_wheels:
 		hub.rotation.y = -steering * 0.47
 	for tire in wheels:

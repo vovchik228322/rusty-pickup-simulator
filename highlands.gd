@@ -2,46 +2,173 @@ extends RefCounted
 
 const ROAD_Z := -347.0
 
-# Raised ground ends before the farm, lake and highway. The track is level across its width.
-static func height(at: Vector3) -> float:
-	var x := at.x
+const TILE_CELLS := 48
+const HALF_MAP := 1500
+# Graded rectangles include forecourts, roadside stops, the village, and the lake basin.
+const CLEARINGS := [
+	Rect2(-8,-5,40,31), Rect2(21,29,30,26), Rect2(0,-71,30,34),
+	Rect2(26,-128,61,80), Rect2(-31,-144,33,32), Rect2(1,-207,32,31),
+	Rect2(-11,-315,10,14), Rect2(0,-288,30,33), Rect2(-32,-470,33,32),
+	Rect2(247,-368,41,37), Rect2(280,-481,172,129)
+]
+static var xs := PackedFloat32Array()
+static var zs := PackedFloat32Array()
+static var elevations := PackedFloat32Array()
+
+static func ridge_height(at: Vector3) -> float:
 	var z := maxf(absf(at.z - ROAD_Z) - 4.0, 0)
-	if x <= 24 or x >= 240 or z >= 56:
+	if at.x <= 24 or at.x >= 240 or z >= 56:
 		return 0
 	var ridge := 0.0
 	for hill: Vector3 in [Vector3(85,61,9), Vector3(177,63,14)]:
-		var ratio := (x-hill.x)/hill.y
+		var ratio := (at.x-hill.x)/hill.y
 		var d := maxf(0, 1.0 - ratio*ratio)
 		ridge += hill.z*d*d
-	var fade := 1.0 - smoothstep(0,56,z)
-	return ridge * fade
+	return ridge * (1.0-smoothstep(0,56,z))
+
+static func rect_distance(x: float, z: float, rect: Rect2) -> float:
+	var dx := maxf(maxf(rect.position.x-x, x-rect.end.x),0)
+	var dz := maxf(maxf(rect.position.y-z, z-rect.end.y),0)
+	return sqrt(dx*dx+dz*dz)
+
+static func asphalt(at: Vector3) -> bool:
+	return absf(at.x) <= 5 and at.z >= -602 and at.z <= 518
+
+static func dirt_lane(at: Vector3) -> bool:
+	return at.x >= 0 and at.x <= 299 and absf(at.z-ROAD_Z) <= 3.5
+
+static func field_weight(at: Vector3) -> float:
+	var clearance := minf(rect_distance(at.x,at.z,Rect2(-7,-604,14,1124)),rect_distance(at.x,at.z,Rect2(0,ROAD_Z-5,300,10)))
+	for pad in CLEARINGS:
+		if clearance <= 0:
+			return 0
+		clearance = minf(clearance,rect_distance(at.x,at.z,pad))
+	return smoothstep(0,30,clearance)
+
+static func axis_grid(fine_min: int, fine_max: int, seams: Array) -> PackedFloat32Array:
+	var points := {}
+	for i in range(-HALF_MAP,HALF_MAP+1,15):
+		points[i] = true
+	for i in range(fine_min,fine_max+1,3):
+		points[i] = true
+	var values := PackedFloat32Array(points.keys())
+	for seam: float in seams:
+		if not values.has(seam):
+			values.append(seam)
+	values.sort()
+	return values
+
+static func initialize_grid() -> void:
+	if not elevations.is_empty():
+		return
+	xs = axis_grid(-360,510,[-5,5,85,299])
+	zs = axis_grid(-690,240,[-602,518,ROAD_Z-3.5,ROAD_Z+3.5])
+	var noise := FastNoiseLite.new()
+	noise.seed = 7951
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.fractal_type = FastNoiseLite.FRACTAL_NONE
+	noise.frequency = 1.0
+	elevations.resize(xs.size()*zs.size())
+	for j in zs.size():
+		var z := zs[j]
+		for i in xs.size():
+			var x := xs[i]
+			var p := Vector3(x,0,z)
+			var weight := field_weight(p)
+			var y := ridge_height(p)
+			if weight > 0:
+				# Broad knolls, short hummocks and winding drainage channels have different wavelengths.
+				var broad := noise.get_noise_2d(x/91,z/91)
+				var folds := noise.get_noise_2d(x/26+41,z/34-19)
+				var drainage := absf(noise.get_noise_2d(x/62-28,z/55+63))
+				var ruts := sin(x*0.49 + z*0.24 + 3.4*folds)
+				var hummocks := smoothstep(0.06,0.42,drainage)
+				var relief := 7.0 + 15.0*broad + (2.1+2.3*hummocks)*folds
+				relief -= 3.8*(1.0-smoothstep(0.02,0.28,drainage))
+				relief += (0.25+0.75*hummocks)*(0.67*ruts + 0.61*noise.get_noise_2d(x/8,z/9))
+				y += weight*relief
+			elevations[j*xs.size()+i] = y
+
+# Barycentric interpolation uses the same diagonal as the rendered and collidable triangles.
+static func height(at: Vector3) -> float:
+	initialize_grid()
+	var i := clampi(xs.bsearch(at.x)-1,0,xs.size()-2)
+	var j := clampi(zs.bsearch(at.z)-1,0,zs.size()-2)
+	var u := clampf((at.x-xs[i])/(xs[i+1]-xs[i]),0,1)
+	var v := clampf((at.z-zs[j])/(zs[j+1]-zs[j]),0,1)
+	var idx := j*xs.size()+i
+	var low := elevations[idx]
+	var high := elevations[idx+xs.size()+1]
+	if u >= v:
+		return low*(1-u)+elevations[idx+1]*(u-v)+high*v
+	return low*(1-v)+elevations[idx+xs.size()]*(v-u)+high*u
 
 static func grade(at: Vector3, direction: Vector3) -> float:
-	return (height(at + direction) - height(at - direction)) * 0.5
+	return (height(at+direction)-height(at-direction))*0.5
+
+# Pitch, camber and change of slope over the next wheelbase.
+static func wheel_profile(at: Vector3, forward: Vector3, span: float) -> Vector3:
+	var ahead := height(at+forward*span)
+	var behind := height(at-forward*span)
+	var camber := grade(at,Vector3(-forward.z,0,forward.x))
+	return Vector3((ahead-behind)/(2*span),camber,absf(ahead+behind-2*height(at))/span)
+
+static func park_on_ground(vehicle: Node3D, span: float) -> void:
+	var forward := Vector3.FORWARD.rotated(Vector3.UP,vehicle.rotation.y)
+	var profile := wheel_profile(vehicle.position,forward,span)
+	vehicle.position.y = height(vehicle.position)
+	vehicle.rotation.x = atan(profile.x)
+	vehicle.rotation.z = atan(profile.y)
+
+static func build_tile(world, x0: int, z0: int, materials: Array) -> void:
+	var cols := mini(TILE_CELLS+1,xs.size()-x0)
+	var rows := mini(TILE_CELLS+1,zs.size()-z0)
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var indices := [PackedInt32Array(),PackedInt32Array(),PackedInt32Array()]
+	for j in rows:
+		var z := z0+j
+		for i in cols:
+			var x := x0+i
+			var index := z*xs.size()+x
+			var p := Vector3(xs[x],elevations[index],zs[z])
+			vertices.append(p)
+			uvs.append(Vector2(p.x,p.z))
+			var left := maxi(0,x-1)
+			var right := mini(xs.size()-1,x+1)
+			var back := mini(zs.size()-1,z+1)
+			var front := maxi(0,z-1)
+			var gx := (elevations[z*xs.size()+right]-elevations[z*xs.size()+left])/(xs[right]-xs[left])
+			var gz := (elevations[back*xs.size()+x]-elevations[front*xs.size()+x])/(zs[back]-zs[front])
+			normals.append(Vector3(-gx,1,-gz).normalized())
+			if i+1 < cols and j+1 < rows:
+				var center := Vector3((p.x+xs[x+1])*0.5,0,(p.z+zs[z+1])*0.5)
+				var surface := 1 if asphalt(center) else (2 if dirt_lane(center) else 0)
+				var a := j*cols+i
+				indices[surface].append_array(PackedInt32Array([a,a+1,a+cols+1,a,a+cols+1,a+cols]))
+	var mesh := ArrayMesh.new()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	for id in indices.size():
+		if not indices[id].is_empty():
+			arrays[Mesh.ARRAY_INDEX] = indices[id]
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+			mesh.surface_set_material(mesh.get_surface_count()-1,materials[id])
+	var tile := MeshInstance3D.new()
+	tile.mesh = mesh
+	world.add_child(tile)
+	tile.create_trimesh_collision()
 
 static func build(world) -> void:
-	var land := SurfaceTool.new()
-	var road := SurfaceTool.new()
-	land.begin(Mesh.PRIMITIVE_TRIANGLES)
-	road.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# Cell edges at the shoulders keep the dirt surface flush with the surrounding hills.
-	var rows := [-60.0,-52.0,-44.0,-36.0,-28.0,-20.0,-12.0,-7.0,-3.5,3.5,7.0,12.0,20.0,28.0,36.0,44.0,52.0,60.0]
-	for x in range(24,240,3):
-		for j in rows.size()-1:
-			var surface := road if rows[j] == -3.5 else land
-			for corner in [Vector2i(0,0),Vector2i(1,0),Vector2i(1,1),Vector2i(0,0),Vector2i(1,1),Vector2i(0,1)]:
-				var p := Vector3(x+3*corner.x,0,ROAD_Z+float(rows[j+corner.y]))
-				p.y = height(p)
-				surface.set_normal(Vector3(-grade(p,Vector3.RIGHT),1,-grade(p,Vector3.BACK)).normalized())
-				surface.set_uv(Vector2(p.x,p.z))
-				surface.add_vertex(p)
-	for surface in [land,road]:
-		var tile := MeshInstance3D.new()
-		surface.index()
-		tile.mesh = surface.commit()
-		tile.material_override = world.material(Color("#a78d60") if surface == road else Color("#747d4e"))
-		world.add_child(tile)
-		tile.create_trimesh_collision()
+	initialize_grid()
+	var materials := [world.material(Color("#747d4e")),world.material(Color("#4c5151")),world.material(Color("#a78d60"))]
+	for j in range(0,zs.size()-1,TILE_CELLS):
+		for i in range(0,xs.size()-1,TILE_CELLS):
+			build_tile(world,i,j,materials)
 	for x in range(36,236,16):
 		for edge in [-1,1]:
 			var p := Vector3(x,0,ROAD_Z+edge*4.3)

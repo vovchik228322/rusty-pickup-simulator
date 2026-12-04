@@ -1,5 +1,8 @@
 extends Node3D
 
+const PANES := 8
+var rack := Node3D.new()
+var panes: Array[MeshInstance3D] = []
 var gate := Node3D.new()
 var tools_case := Node3D.new()
 var waiting: Node3D
@@ -7,6 +10,27 @@ var seated: Node3D
 var goodbye := 0.0
 
 func build(world, truck: Node3D, beacon: Node3D) -> void:
+	truck.add_child(rack)
+	rack.position = Vector3(0,0.89,1.43)
+	var wood := Color("#916b48")
+	var glass := StandardMaterial3D.new()
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.albedo_color = Color(0.43,0.77,0.77,0.46)
+	glass.roughness = 0.12
+	for z in [-0.56,0.56]:
+		world.box(rack,Vector3(0,0.065,z),Vector3(1.33,0.11,0.1),wood)
+		for side in [-1,1]:
+			var brace: MeshInstance3D = world.box(rack,Vector3(side*0.16,0.5,z),Vector3(0.08,0.96,0.09),wood)
+			brace.rotation.z = side*0.29
+	world.box(rack,Vector3(0,0.94,0),Vector3(0.08,0.08,1.25),wood)
+	for i in PANES:
+		var side := -1 if i%2==0 else 1
+		var pane: MeshInstance3D = world.box(rack,Vector3(side*(0.255+0.036*(i/2)),0.56,0),Vector3(0.016,0.89,1.28),Color.WHITE)
+		pane.rotation.z = side*0.29
+		pane.material_override = glass
+		world.box(pane,Vector3.UP*0.442,Vector3(0.024,0.015,1.28),Color("#87c8bd"))
+		panes.append(pane)
+	rack.hide()
 	beacon.add_child(gate)
 	for x in [-3.6,3.6]:
 		world.box(gate,Vector3(x,0.12,0),Vector3(0.52,0.24,0.52),Color("#353c38"))
@@ -34,6 +58,11 @@ func refresh(kind: String, stage: int, beacon: Node3D) -> void:
 		goodbye = 0
 		waiting.position = beacon.position + Vector3(1.7,0.81,0)
 		waiting.rotation.y = -PI/2
+
+func show_glass(active: bool, intact: int) -> void:
+	rack.visible = active
+	for i in panes.size():
+		panes[i].visible = i < intact
 
 func leave(at: Vector3) -> void:
 	waiting.position = at + Vector3.UP*0.81
