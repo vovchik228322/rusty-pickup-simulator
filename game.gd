@@ -15,6 +15,10 @@ var moped := Moped.new()
 var shop := Workshop.new()
 var hud := Hud.new()
 var camera := Camera3D.new()
+var hands := Node3D.new()
+var story := preload("res://ferry_story.gd").new()
+var follow := preload("res://follow_view.gd").new()
+var weather := preload("res://weather.gd").new()
 var hunter := Node3D.new()
 var yaw := PI
 var pitch := -0.22
@@ -71,14 +75,15 @@ func _ready() -> void:
 	camera.far = 2700
 	camera.fov = 78
 	add_child(shop)
-	shop.build(world, truck, camera)
+	add_child(hands)
+	shop.build(world, truck, hands)
 	add_child(hud)
 	hud.build()
 	add_child(residents)
 	residents.build(world)
 	world.people = residents.people
 	add_child(life)
-	life.build(world,camera)
+	life.build(world,hands)
 	add_child(radio)
 	beacon = Node3D.new()
 	add_child(beacon)
@@ -93,6 +98,12 @@ func _ready() -> void:
 	beacon.hide()
 	add_child(props)
 	props.build(world,truck,beacon)
+	add_child(story)
+	story.build(world,truck)
+	add_child(weather)
+	weather.build(world)
+	add_child(follow)
+	follow.build(self)
 	update_camera()
 	menu("main")
 
@@ -103,7 +114,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and hud.mode.is_empty():
 		yaw -= event.relative.x * 0.0024
 		pitch = clampf(pitch - event.relative.y * 0.0024, -1.32, 1.10)
-		if driving or riding:
+		if (driving or riding) and not follow.enabled:
 			yaw = clampf(yaw, -1.72, 1.72)
 	if event is InputEventMouseButton and event.pressed and hud.mode.is_empty():
 		if event.button_index == MOUSE_BUTTON_LEFT:
@@ -128,6 +139,12 @@ func key(code: Key) -> void:
 	if not hud.mode.is_empty():
 		return
 	match code:
+		KEY_V:
+			follow.enabled=not follow.enabled
+			if not follow.enabled and (driving or riding):
+				yaw=clampf(wrapf(yaw,-PI,PI),-1.72,1.72)
+			update_camera()
+			save_game()
 		KEY_B: use_supply("beer")
 		KEY_C: use_supply("smoke")
 		KEY_U:
@@ -188,8 +205,11 @@ func _physics_process(dt: float) -> void:
 	tick_contract(dt)
 	life.advance(dt,hunter.position + Vector3.UP * lift,yaw,down(KEY_U) and not driving and not riding)
 	clock = fposmod(clock + dt / 1080.0, 1)
-	world.update_daylight(clock)
-	update_camera()
+	story.advance(dt)
+	weather.advance(dt)
+	world.update_daylight(clock,weather.air.x,weather.air.z)
+	update_camera(dt)
+	weather.render_weather(self)
 	choose_target()
 	update_hud()
 	save_timer += dt
@@ -269,7 +289,7 @@ func tick_engine(dt: float) -> void:
 		truck.sound(ignition, 750, 0)
 	truck.instruments(rpm if ignition else 0.0, fuel, heat, gear)
 
-func update_camera() -> void:
+func update_camera(dt := 1.0/60.0) -> void:
 	if riding:
 		camera.position = moped.to_global(Vector3(0, 1.52, 0.22))
 		camera.rotation = Vector3(pitch+moped.rotation.x, moped.rotation.y + yaw, moped.rotation.z + moped.frame.rotation.z * 0.55)
@@ -279,6 +299,8 @@ func update_camera() -> void:
 	else:
 		camera.position = hunter.position + Vector3(0, (1.18 if down(KEY_CTRL) else 1.65) + lift, 0)
 		camera.rotation = Vector3(pitch, yaw, 0)
+	hands.transform=camera.transform
+	follow.position_camera(self,dt)
 
 func seat() -> void:
 	if riding:
@@ -382,7 +404,7 @@ func horn() -> void:
 
 func aim(at: Vector3, reach: float, spread: float) -> float:
 	var offset := at - camera.position
-	var length := offset.length()
+	var length := at.distance_to(hands.position) if follow.enabled else offset.length()
 	if length < 0.05 or length > reach:
 		return -1
 	var along := offset.dot(-camera.global_transform.basis.z)
@@ -396,10 +418,11 @@ func panel_in_reach() -> MeshInstance3D:
 		return null
 	if hunter.position.distance_to(truck.position) > 5:
 		return null
-	var end := camera.position - camera.global_transform.basis.z * 2.8
+	var reach:=2.8+(camera.position.distance_to(hands.position) if follow.enabled else 0.0)
+	var end := camera.position - camera.global_transform.basis.z * reach
 	var ray := PhysicsRayQueryParameters3D.create(camera.position, end)
 	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
-	if not hit.is_empty():
+	if not hit.is_empty() and (not follow.enabled or hands.position.distance_to(hit.position)<=2.8):
 		var panel: Node = hit.collider.get_parent()
 		if truck.paint_faces.has(panel) and Pickup.PANELS.has(str(panel.name)):
 			for span: Vector2i in truck.paint_faces[panel]:
@@ -504,6 +527,9 @@ func choose_target() -> void:
 	if job >= 0 and kind() != "rally" and hunter.position.distance_to(destination()) < interaction_radius():
 		set_target("delivery", -1, current_step()[1])
 
+	if target.is_empty() and story.near(self):
+		set_target("story",-1,story.TASKS[story.chapter])
+
 func interaction_radius() -> float:
 	var step := current_step()
 	if step.size() > 4:
@@ -547,6 +573,7 @@ func interact() -> void:
 		"hood": truck.hood.rotation.x = 0 if truck.hood.rotation.x > 0.4 else 1.13
 		"door": truck.door.rotation.y = 0 if truck.door.rotation.y != 0 else -1.05
 		"gate": truck.tailgate.rotation.x = 0 if truck.tailgate.rotation.x != 0 else PI / 2
+		"story": menu("story")
 		"station": menu("station")
 		"depot": menu("depot")
 		"shop": menu("shop")
@@ -819,7 +846,7 @@ func update_hud() -> void:
 	if World.Hills.ridge_height(position_on_map) > 0.1:
 		area = "СОСНОВЫЙ ГРЕБЕНЬ"
 	var surface := "асфальт" if World.Hills.asphalt(position_on_map) else ("грунтовка" if World.Hills.dirt_lane(position_on_map) else "грунт")
-	hud.location.text = area
+	hud.location.text = area+"   /   "+weather.NAMES[weather.target]
 	hud.details.text = "$%d  /  %s" % [money, "%d км/ч   •   %s" % [int(absf(truck.speed) * 3.6), surface] if driving else "Пешком"]
 	if riding:
 		hud.details.text = "$%d  /  Мопед • %s%d км/ч" % [money, "Задний ход • " if moped.speed < -0.05 else "", roundi(absf(moped.speed) * 3.6)]
@@ -859,6 +886,9 @@ func update_hud() -> void:
 			caption += " • цело %d/%d • $%d" % [intact_panes(),props.PANES,reward_due()]
 		if JOBS[job].has("seconds"):
 			caption += " • %d с" % ceili(job_seconds)
+	elif story.chapter>0 and not story.ending:
+		goal=story.point()
+		caption=story.TASKS[story.chapter]
 	elif shop.assembled():
 		goal = World.DEPOT
 		caption = "Склад перевозок"
@@ -870,8 +900,10 @@ func update_hud() -> void:
 	hud.navigation.text = "%s   %s   %d м" % [arrow, caption, position_on_map.distance_to(goal)]
 
 func menu(which: String) -> void:
-	var captions := {"main": "Rusty Pickup Simulator", "pause": "Пауза", "confirm": "Начать заново?", "post":"Сельская почта", "water":"Насосная № 2", "depot": "Доска заказов", "shop": "Автозапчасти", "parts":"Комплекты тюнинга", "fluids":"Масла и жидкости", "supplies":"Дорожные товары", "checkout":"Касса", "service":"Сервис", "upgrade": "Верстак тюнинга", "map": "Карта округа", "journal": "Журнал", "inventory": "Инвентарь", "settings": "Настройки", "station": "АЗС «Север»"}
+	var captions := {"story": story.TITLE, "main": "Rusty Pickup Simulator", "pause": "Пауза", "confirm": "Начать заново?", "post":"Сельская почта", "water":"Насосная № 2", "depot": "Доска заказов", "shop": "Автозапчасти", "parts":"Комплекты тюнинга", "fluids":"Масла и жидкости", "supplies":"Дорожные товары", "checkout":"Касса", "service":"Сервис", "upgrade": "Верстак тюнинга", "map": "Карта округа", "journal": "Журнал", "inventory": "Инвентарь", "settings": "Настройки", "station": "АЗС «Север»"}
 	hud.open(which, captions[which])
+	weather.patter.stop()
+	weather.update_in=0.0
 	truck.motor.silence()
 	moped.motor.silence()
 	life.stream.hide()
@@ -879,6 +911,7 @@ func menu(which: String) -> void:
 	if crank_left > 0:
 		crank_left = 0
 	match which:
+		"story": story.page(self)
 		"main":
 			hud.paragraph("Соберите мотор в гараже, оживите старый пикап и заработайте на его модернизацию.")
 			if FileAccess.file_exists(save_path):
@@ -904,7 +937,7 @@ func menu(which: String) -> void:
 			var channel := AudioServer.get_bus_index("Master")
 			hud.button("Звук • " + ("выключен" if AudioServer.is_bus_mute(channel) else "включён"), func(): AudioServer.set_bus_mute(channel, not AudioServer.is_bus_mute(channel)); menu("settings"))
 			hud.button("Дальность видимости • %d м" % int(camera.far), func(): camera.far = 750 if camera.far > 1000 else 2700; menu("settings"))
-			hud.paragraph("WASD — движение · Мышь — обзор · Shift — бег · Ctrl — присесть · Space — прыжок или ручник\nE / ЛКМ — действие · Q — положить предмет на землю · ПКМ — ослабить крепление · F — кабина · I — зажигание\nK — зачистить панель в гараже · L — фары · H — сигнал · Z / R — передачи · J — журнал · Tab — инвентарь · M — карта")
+			hud.paragraph("WASD — движение · Мышь — обзор · V — вид от первого или третьего лица · Shift — бег · Ctrl — присесть · Space — прыжок или ручник\nE / ЛКМ — действие · Q — положить предмет на землю · ПКМ — ослабить крепление · F — кабина · I — зажигание\nK — зачистить панель в гараже · L — фары · H — сигнал · Z / R — передачи · J — журнал · Tab — инвентарь · M — карта")
 			hud.button("Назад", func(): menu("pause" if session else "main"))
 		"depot","post","water":
 			hud.paragraph("Для грузовых рейсов подгоните собранный пикап. Пешие наряды можно взять сразу и выполнять на мопеде.")
@@ -944,6 +977,7 @@ func menu(which: String) -> void:
 			if not owned.has(true):
 				hud.paragraph("Купленные запчасти появятся здесь.")
 		"journal":
+			hud.paragraph(story.journal())
 			hud.paragraph("Заказов выполнено: %d" % completed)
 			if job >= 0:
 				var entry: Dictionary = JOBS[job]
@@ -1056,13 +1090,15 @@ func draw_map(control: Control) -> void:
 		control.draw_string(font, p + Vector2(12, 4), point[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#f9e3be"))
 	if job >= 0:
 		control.draw_circle(map_point(current_step()[0]), 10, Color("#ffd761"), false, 2)
+	if not story.ending:
+		control.draw_circle(map_point(story.point()),9,Color("#b8e4fd"),false,2)
 	var p := map_point(truck.position).clamp(Vector2(12, 15), Vector2(979, 375))
 	control.draw_circle(p, 8, Color("#d2764c"), false, 3)
 	var bike := map_point(moped.position).clamp(Vector2(12, 15), Vector2(979, 375))
 	control.draw_circle(bike, 5, Color("#6bcfbd"), false, 2)
 	p = map_point(truck.position if driving else (moped.position if riding else hunter.position)).clamp(Vector2(12, 15), Vector2(979, 375))
 	control.draw_circle(p, 4, Color("#fff3d4"))
-	control.draw_string(font, Vector2(20, 29), "○ Пикап   ○ Мопед   • Игрок", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#f9e3be"))
+	control.draw_string(font, Vector2(20, 29), "○ Пикап   ○ Мопед   • Игрок   ○ Радиомаяк", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#f9e3be"))
 	control.draw_string(font, Vector2(830, 29), "СЕВЕР ↓", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#f9e3be"))
 
 func buy_supply(beer: bool) -> void:
@@ -1152,9 +1188,14 @@ func begin() -> void:
 	session = true
 	hud.hide_menu()
 	update_camera()
+	world.update_daylight(clock,weather.air.x,weather.air.z)
+	weather.render_weather(self)
 	update_hud()
 
 func new_game() -> void:
+	follow.enabled=false
+	story.restore({})
+	weather.restore({})
 	world.store.basket.clear()
 	world.store.receipt=""
 	world.sites.restore({})
@@ -1200,7 +1241,7 @@ func new_game() -> void:
 	recover()
 	world.traffic.restore([],[],truck,moped,hunter.position)
 	save_game()
-	hud.toast("Мопед у ворот готов к поездке. J • сборка двигателя, Tab • детали и жидкости")
+	hud.toast("У ворот ждёт мопед. На радиостоле лежит письмо. J • журнал и сборка двигателя")
 
 func pack(at: Vector3) -> Array:
 	return [at.x, at.y, at.z]
@@ -1214,7 +1255,7 @@ func save_game() -> void:
 	if not session:
 		return
 	var data := {
-		"version": 8, "basket": world.store.basket, "body_tilt": [truck.rotation.x,truck.rotation.z] if truck.suspension.last.distance_to(truck.position)<0.1 else [], "district": world.sites.state.snapshot(), "glass_condition": glass_condition, "traffic": world.traffic.distances, "traffic_speeds": world.traffic.speeds, "rust": truck.rust, "stage": stage, "job_seconds": job_seconds, "beers": life.beers, "cigarettes": life.cigarettes, "bladder": life.bladder, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
+		"version": 9, "ferry_story":{"chapter":story.chapter,"ending":story.ending}, "weather":weather.snapshot(), "third_person":follow.enabled, "basket": world.store.basket, "body_tilt": [truck.rotation.x,truck.rotation.z] if truck.suspension.last.distance_to(truck.position)<0.1 else [], "district": world.sites.state.snapshot(), "glass_condition": glass_condition, "traffic": world.traffic.distances, "traffic_speeds": world.traffic.speeds, "rust": truck.rust, "stage": stage, "job_seconds": job_seconds, "beers": life.beers, "cigarettes": life.cigarettes, "bladder": life.bladder, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
 		"job": job, "completed": completed, "owned": owned, "installed": installed,
 		"paired": shop.paired, "inserted": shop.inserted, "bolts": shop.bolts, "reservoirs": shop.reservoirs, "canisters": shop.canisters, "held": shop.held,
 		"items": shop.loose_items().map(func(item): return pack(item.position)),
@@ -1234,7 +1275,7 @@ func save_game() -> void:
 
 func load_game() -> bool:
 	var data = JSON.parse_string(FileAccess.get_file_as_string(save_path))
-	if not data is Dictionary or int(data.get("version", 0)) not in [1, 2, 3, 4, 5, 6, 7, 8]:
+	if not data is Dictionary or int(data.get("version", 0)) not in [1, 2, 3, 4, 5, 6, 7, 8, 9]:
 		hud.paragraph("Сохранение не удалось прочитать.")
 		return false
 	world.store.basket.clear()
@@ -1316,7 +1357,11 @@ func load_game() -> bool:
 	riding = not driving and data.get("riding", false)
 	manual = data.get("manual", false)
 	clock = fposmod(float(data.get("clock", 0.19)), 1.0)
-	world.update_daylight(clock)
+	story.restore(data.get("ferry_story",{}))
+	weather.restore(data.get("weather",{}))
+	follow.enabled=bool(data.get("third_person",false))
+	follow.distance=0
+	world.update_daylight(clock,weather.air.x,weather.air.z)
 	ignition = false
 	crank_left = 0
 	lift = 0

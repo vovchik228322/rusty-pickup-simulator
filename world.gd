@@ -21,6 +21,9 @@ var materials := {}
 var surfaces := preload("res://surfaces.gd").new()
 var scenery := preload("res://scenery.gd").new()
 var sky_material := ShaderMaterial.new()
+var lake_material := ShaderMaterial.new()
+var road_material := ShaderMaterial.new()
+var last_air := Vector2(-1,-1)
 var last_light := -2.0
 var ambient: Environment
 var sunlight: DirectionalLight3D
@@ -306,9 +309,8 @@ func build() -> void:
 		var z := -60.0 - (i / 3) * 19
 		building(Vector3(x, 0, z), "", Color("#8d826c").lightened(rng.randf_range(0, 0.22)))
 	var lake := box(self, Vector3(366, -0.012, -415), Vector3(160, 0.075, 117), Color("#56868c"))
-	var water := ShaderMaterial.new()
-	water.shader = preload("res://assets/lake.gdshader")
-	lake.material_override = water
+	lake_material.shader = preload("res://assets/lake.gdshader")
+	lake.material_override = lake_material
 	obstacles.append(Rect2(286, -473, 160, 116))
 	build_crop_rows()
 	for i in 12:
@@ -427,17 +429,20 @@ func add_grass() -> void:
 		patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(patch)
 
-func update_daylight(clock: float) -> void:
+func update_daylight(clock: float, cloud := 0.0, mist := 0.0) -> void:
 	var daylight := clampf(0.52 + sin(clock * TAU) * 0.68, 0.08, 1)
-	if absf(daylight-last_light) < 0.006:
+	if absf(daylight-last_light) < 0.006 and last_air.distance_to(Vector2(cloud,mist))<0.012:
 		return
 	last_light = daylight
+	last_air=Vector2(cloud,mist)
+	ambient.fog_density=0.00072+0.014*mist+0.0012*cloud
+	ambient.fog_sky_affect=0.08+mist*0.72+cloud*0.07
 	if sites.is_inside_tree():
 		sites.set_daylight(daylight)
 	sky_material.set_shader_parameter("daylight",daylight)
-	ambient.fog_light_color = Color("#283042").lerp(Color("#b1c2ca"),daylight)
+	ambient.fog_light_color = Color("#283042").lerp(Color("#b1c2ca").lerp(Color("#9ca9ad"),cloud),daylight)
 	ambient.background_color = ambient.fog_light_color
 	ambient.ambient_light_energy = lerpf(0.22,0.43,daylight)
 	sunlight.light_color = Color("#eaa575").lerp(Color("#fff2db"),daylight)
-	sunlight.light_energy = lerpf(0.025,0.88,daylight)
+	sunlight.light_energy = lerpf(0.025,0.88,daylight)*(1.0-0.77*cloud)
 	sunlight.rotation_degrees.x = -12-daylight*38

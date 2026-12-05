@@ -12,7 +12,7 @@ var stream: MeshInstance3D
 var splash := CPUParticles3D.new()
 var arc_end := -1.0
 
-func build(world, camera: Camera3D) -> void:
+func build(world, camera: Node3D) -> void:
 	cigarette = Node3D.new()
 	camera.add_child(cigarette)
 	cigarette.position = Vector3(0.19,-0.15,-0.44)

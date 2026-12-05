@@ -217,7 +217,7 @@ static func build(world) -> void:
 	lane.set_shader_parameter("gravel",preload("res://assets/materials/field_soil.jpg"))
 	lane.set_shader_parameter("variation",preload("res://assets/materials/cloud_layers.jpg"))
 	lane.set_shader_parameter("center_z",ROAD_Z)
-	var asphalt_material := ShaderMaterial.new()
+	var asphalt_material: ShaderMaterial = world.road_material
 	asphalt_material.shader = preload("res://assets/county_asphalt.gdshader")
 	asphalt_material.set_shader_parameter("aggregate",preload("res://assets/materials/asphalt.jpg"))
 	asphalt_material.set_shader_parameter("aggregate_normal",preload("res://assets/materials/asphalt_n.png"))

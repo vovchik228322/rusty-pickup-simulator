@@ -59,7 +59,7 @@ var inserted := 0
 var kit_pistons: Array[Node3D] = []
 const CYLINDERS := [-0.228, -0.076, 0.076, 0.228]
 
-func build(map, vehicle, camera: Camera3D) -> void:
+func build(map, vehicle, camera: Node3D) -> void:
 	world = map
 	models.world = map
 	truck = vehicle

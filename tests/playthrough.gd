@@ -513,6 +513,118 @@ func test_fields_and_reverse(game: Game) -> void:
 		bike.ride(STEP,1,0,false,game.truck)
 	check(bike.speed>1 and bike.position.z<246,"Could not drive away from obstacle")
 
+func story_button(game: Game, caption: String) -> void:
+	for control in game.hud.content.get_children():
+		if control is Button and control.text.begins_with(caption) and not control.disabled:
+			control.pressed.emit()
+			return
+	check(false,"Missing enabled story button: "+caption)
+
+func test_weather_camera_story(game: Game) -> void:
+	game.new_game()
+	var weather:=game.weather
+	weather.rng.seed=1804
+	for i in 66:
+		weather.advance(1)
+	check(weather.target!=weather.CLEAR and weather.blend>0 and weather.blend<1,"First weather front did not arrive gradually")
+	weather.restore({"target":weather.RAIN,"blend":0,"remaining":100,"rng":"1804"})
+	for i in 42:
+		weather.advance(1)
+	weather.render_weather(game)
+	check(weather.air.y>0.99 and weather.wetness>0.55 and weather.drops.visible and weather.patter.playing,"Rain or road wetting failed")
+	check(weather.patter.stream.loop_mode==AudioStreamWAV.LOOP_FORWARD,"Rain track not looped")
+	await create_timer(0.10).timeout
+	var rain:=weather.snapshot()
+	var moisture:=weather.wetness
+	for i in 100:
+		weather.advance(1)
+	var next_front:=weather.snapshot()
+	weather.restore(rain)
+	for i in 100:
+		weather.advance(1)
+	check(weather.snapshot()==next_front,"Weather sequence changed across save and restore")
+	weather.restore({"target":weather.CLEAR,"remaining":190,"wetness":moisture})
+	weather.advance(10)
+	check(weather.wetness<moisture and weather.wetness>0,"Wet road failed to dry gradually")
+	game.hunter.position=Vector3(24.28,0,9.0)
+	game.yaw=PI/2
+	game.pitch=0
+	await physics_frame
+	game.key(KEY_V)
+	check(game.follow.enabled and game.camera.position.x<24.98 and game.camera.position.x>24.28,"Chase camera crossed garage wall")
+	game.hunter.position=Vector3(2,0,-160)
+	game.update_camera(1)
+	check(game.follow.avatar.visible and game.camera.position.distance_to(game.hands.position)>2,"On-foot third person missing")
+	game.riding=true
+	game.update_camera(1)
+	check(game.follow.avatar.position.distance_to(game.moped.position)<1 and game.follow.shoulder[0].rotation.x>0.9,"Moped rider missing")
+	game.riding=false
+	game.driving=true
+	game.truck.position=Vector3(2,0,-130)
+	game.update_camera(1)
+	check(game.camera.position.distance_to(game.truck.position)>4 and game.follow.avatar.position.distance_to(game.truck.position)<1,"Pickup chase camera missing")
+	game.save_game()
+	game.follow.enabled=false
+	check(game.load_game() and game.follow.enabled and is_equal_approx(game.weather.wetness,moisture-0.048),"Camera and weather did not survive load")
+	game.key(KEY_V)
+	check(not game.follow.avatar.visible and game.camera.position.is_equal_approx(game.hands.position),"Cab view failed to return")
+	game.driving=false
+	game.truck.position=World.GARAGE
+	var story:=game.story
+	var cash:=game.money
+	for i in 6:
+		game.hunter.position=story.point()+Vector3(0,0,0.3)
+		check(game.can_walk(game.hunter.position),"Story interaction point blocked at chapter %d" % i)
+		game.update_camera()
+		game.key(KEY_E)
+		check(game.hud.mode=="story","Story inaccessible through E at chapter %d" % i)
+		match i:
+			0: story_button(game,"Взять письмо")
+			1: story_button(game,"Переписать")
+			2:
+				story_button(game,"Снять")
+				story.restore({})
+				check(game.load_game() and story.chapter==3 and story.receiver.visible,"Story did not resume at tuning bench")
+			3:
+				story_button(game,"90,2")
+				check(story.chapter==3 and game.hud.mode=="story","Wrong frequency solved tuning")
+				story_button(game,"92,7")
+				await create_timer(0.10).timeout
+			4:
+				story.act(game,i,0)
+				check(story.chapter==i and not story.cargo.visible,"Loaded unassembled pickup")
+				for part in Workshop.PARTS.size():
+					game.shop.bolts[part]=Workshop.PARTS[part][2]
+				game.shop.reservoirs.fill(100.0)
+				game.menu("story")
+				story_button(game,"Закрепить")
+				check(story.cargo.visible,"Story freight missing from pickup bed")
+			5:
+				story.act(game,i,1)
+				check(story.chapter==i and game.money==cash,"Remote truck accepted at pier")
+				game.truck.position=story.PIER+Vector3(3,0,2)
+				game.menu("story")
+				story_button(game,"Два зелёных")
+				await create_timer(0.10).timeout
+				check(story.ending==2 and game.money==cash+story.PAY and not story.cargo.visible,"Ferry delivery did not pay or unload")
+				story.act(game,i,1)
+				check(game.load_game() and story.ending==2 and game.money==cash+story.PAY,"Ending replay paid twice or lost on load")
+				story.pulse=0
+				story.advance(0.35)
+				check(not story.lantern.visible,"Missing pause between green flashes")
+				story.advance(0.25)
+				check(story.lantern.visible,"Missing second green flash")
+				story.restore({"chapter":5})
+				game.menu("story")
+				story_button(game,"Длинный")
+				await create_timer(0.10).timeout
+				story.pulse=0
+				story.advance(1.5)
+				check(story.ending==1 and story.lantern.visible,"Amber beacon did not hold long flash")
+		check(story.chapter==i+1,"Story failed to advance chapter %d" % i)
+	game.new_game()
+	check(story.chapter==0 and not story.lantern.visible and not game.follow.enabled and not weather.drops.visible,"New game retained ending or view")
+
 func run() -> void:
 	var game := Game.new()
 	root.add_child(game)
@@ -731,6 +843,9 @@ func run() -> void:
 	DirAccess.remove_absolute(music_path.path_join("sample.wav"))
 	DirAccess.remove_absolute(music_path)
 	test_drivetrain_and_store(game)
+	await test_weather_camera_story(game)
+	# Allow playback requests issued in the same simulated frame to reach the audio mixer.
+	await create_timer(0.65).timeout
 	DirAccess.remove_absolute(game.save_path)
 	game.queue_free()
 	await process_frame
