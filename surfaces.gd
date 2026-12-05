@@ -76,6 +76,9 @@ func paint(color: Color) -> ShaderMaterial:
 
 func decorate(mat: StandardMaterial3D, color: Color) -> void:
 	var kind: String = KINDS.get("#" + color.to_html(false), "")
+	if color==Color("#913f34"):
+		mat.metallic=0.44
+		mat.roughness=0.30
 	if kind.is_empty():
 		return
 	if FINISHES.has(kind):
@@ -98,8 +101,14 @@ func decorate(mat: StandardMaterial3D, color: Color) -> void:
 		mat.roughness_texture=preload("res://assets/materials/surface_response.jpg")
 		mat.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_BLUE
 	if kind == "steel":
-		mat.metallic = 0.76
-		mat.roughness = 0.36
+		mat.metallic = 0.72
+		mat.roughness = 0.29
+		if color==Color("#565c57"):
+			mat.metallic=0.54
+			mat.roughness=0.67
+		elif color==Color("#956347"):
+			mat.metallic=0.58
+			mat.roughness=0.55
 
 func tile(kind: String) -> ImageTexture:
 	if textures.has(kind):

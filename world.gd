@@ -273,7 +273,8 @@ func build() -> void:
 				var stop_index: int = STOPS.find(p)
 				var caption: String = STOP_NAMES[stop_index] if stop_index >= 0 else ("Перевозки" if p == DEPOT else "Запчасти")
 				placard(self, post + Vector3(0, 1.33, 0.063), caption, 0.0058)
-	box(self, GARAGE + Vector3(0, -0.08, 0), Vector3(13, 0.19, 14), Color("#797873"))
+	var garage_floor := box(self, GARAGE + Vector3(0, -0.08, 0), Vector3(13, 0.19, 14), Color("#797873"))
+	preload("res://garage_dressing.gd").build(self,garage_floor)
 	solid(GARAGE + Vector3(6, 1.8, 0), Vector3(0.28, 3.6, 14), Color("#726153"))
 	for z in [-7, 7]:
 		solid(GARAGE + Vector3(0, 1.8, z), Vector3(12, 3.6, 0.28), Color("#82745e"))
@@ -288,7 +289,7 @@ func build() -> void:
 	for i in 14:
 		box(self, GARAGE + Vector3(5.83, 1.82, -6.5 + i), Vector3(0.11, 3.49, 0.09), Color("#64574b"))
 	box(self, GARAGE + Vector3(5.79, 2.26, -0.32), Vector3(0.09, 0.81, 5.7), Color("#494c43"))
-	placard(self, GARAGE + Vector3(5.70, 2.32, -0.34), "МОТОРНЫЙ СТЕНД", 0.017, -PI / 2)
+	placard(self, GARAGE + Vector3(5.70, 2.32, -0.34), "МОТОРНЫЙ СТЕНД", 0.009, -PI / 2)
 	for x in [-1, 1]:
 		box(self, GARAGE + Vector3(x * 1.35, 0.026, 0.10), Vector3(0.06, 0.008, 5.65), Color("#b3a583"))
 	for i in 5:

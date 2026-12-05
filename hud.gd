@@ -10,6 +10,9 @@ var objective: Label
 var prompt: Label
 var message: Label
 var crosshair: Label
+var guide_panel: PanelContainer
+var guide_title: Label
+var guide_text: Label
 var navigation: Label
 var mode := ""
 var time_left := 0.0
@@ -32,6 +35,29 @@ func build() -> void:
 	crosshair = centered(359, "·", 28)
 	prompt = centered(408, "", 19)
 	message = centered(589, "", 21)
+	guide_panel=PanelContainer.new()
+	guide_panel.position=Vector2(28,153)
+	guide_panel.custom_minimum_size.x=316
+	guide_panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var paper:=StyleBoxFlat.new()
+	paper.bg_color=Color("#162321df")
+	paper.border_width_left=3
+	paper.border_color=Color("#e2b277")
+	paper.content_margin_left=12
+	paper.content_margin_right=12
+	paper.content_margin_top=8
+	paper.content_margin_bottom=10
+	guide_panel.add_theme_stylebox_override("panel",paper)
+	hud.add_child(guide_panel)
+	var guide_copy:=VBoxContainer.new()
+	guide_panel.add_child(guide_copy)
+	guide_title=label("",15,Color("#efc28b"))
+	guide_copy.add_child(guide_title)
+	guide_text=label("",17)
+	guide_text.custom_minimum_size.x=285
+	guide_text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	guide_copy.add_child(guide_text)
+	guide_panel.hide()
 	var footer := label("E действие   Q положить   F транспорт   I зажигание   Tab / Y рюкзак   B выпить   C курить   U удерживать: справить нужду   Esc пауза", 15)
 	footer.position = Vector2(30, 677)
 	hud.add_child(footer)

@@ -625,6 +625,58 @@ func test_weather_camera_story(game: Game) -> void:
 	game.new_game()
 	check(story.chapter==0 and not story.lantern.visible and not game.follow.enabled and not weather.drops.visible,"New game retained ending or view")
 
+func test_first_start_guide(game:Game) -> void:
+	game.new_game()
+	var guide:=game.guide
+	game.key(KEY_G)
+	check(game.hud.mode=="guide","G did not open guide")
+	story_button(game,"Подсказки")
+	check(game.load_game() and not guide.hints,"Hint setting lost after load")
+	story_button(game,"Подсказки")
+	game.key(KEY_G)
+	check(game.hud.mode.is_empty(),"G did not return to game")
+	game.shop.take(6)
+	check(guide.next(game).action=="drop","Missing dependency guidance for a loose head")
+	game.drop_item()
+	game.shop.return_items()
+	game.truck.hood.rotation.x=0
+	var seen:Dictionary={}
+	for i in 200:
+		var step:=guide.next(game)
+		var action:String=step.action
+		seen[action]=seen.get(action,0)+1
+		var point:Vector3=step.point
+		if point.is_finite():
+			# Approach the bench from its aisle and the engine from its accessible left fender.
+			var at:=World.GARAGE+Vector3(-2.2,0,1.55)
+			if action in ["take","pair","fluid","wrench"]:
+				at=Vector3(World.GARAGE.x+2.7,0,point.z) if point.x>World.GARAGE.x+3.8 else point+Vector3(0,0,0.6)
+				at.y=0
+				if not game.can_walk(at):
+					at=World.GARAGE+Vector3(-2.2,0,1.55)
+			if action=="seat":
+				at=game.truck.to_global(Vector3(-1.6,0,0))
+			game.hunter.position=at
+			look(game,point)
+		match action:
+			"drop": game.key(KEY_Q)
+			"seat": game.key(KEY_F)
+			"start": game.key(KEY_I)
+			"crank": game.tick_engine(game.truck.motor.CRANK_TIME+0.01)
+			"running": break
+			_: game.key(KEY_E)
+		if seen[action]>60:
+			check(false,"Assembly guide stalled at %s: %s (%s)"%[action,step.title,game.target])
+			break
+	check(game.ignition and guide.started,"Following the guide did not start the engine")
+	check(seen.get("pair",0)==1 and seen.get("mount",0)==17 and seen.get("pour",0)==3,"Guide skipped piston or liquid steps")
+	guide.update(game,1)
+	check(not game.hud.guide_panel.visible and not guide.marker.visible,"Hint remained over driving HUD")
+	check(game.load_game() and guide.started,"First start forgotten on reload")
+	game.new_game()
+	guide.update(game,1)
+	check(game.hud.guide_panel.visible and guide.marker.visible and not guide.started,"New game did not restore initial help")
+
 func run() -> void:
 	var game := Game.new()
 	root.add_child(game)
@@ -843,6 +895,7 @@ func run() -> void:
 	DirAccess.remove_absolute(music_path.path_join("sample.wav"))
 	DirAccess.remove_absolute(music_path)
 	test_drivetrain_and_store(game)
+	test_first_start_guide(game)
 	await test_weather_camera_story(game)
 	# Allow playback requests issued in the same simulated frame to reach the audio mixer.
 	await create_timer(0.65).timeout

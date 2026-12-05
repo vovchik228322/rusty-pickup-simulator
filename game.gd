@@ -12,6 +12,7 @@ const JOBS := preload("res://contracts.gd").LIST
 var world := World.new()
 var truck := Pickup.new()
 var moped := Moped.new()
+var guide := preload("res://assembly_guide.gd").new()
 var shop := Workshop.new()
 var hud := Hud.new()
 var camera := Camera3D.new()
@@ -79,6 +80,7 @@ func _ready() -> void:
 	shop.build(world, truck, hands)
 	add_child(hud)
 	hud.build()
+	guide.build(self)
 	add_child(residents)
 	residents.build(world)
 	world.people = residents.people
@@ -125,6 +127,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		key(event.physical_keycode)
 
 func key(code: Key) -> void:
+	if hud.mode=="guide" and code==KEY_G:
+		hud.hide_menu()
+		return
 	if code == KEY_ESCAPE:
 		if hud.mode.is_empty():
 			save_game()
@@ -175,6 +180,7 @@ func key(code: Key) -> void:
 		KEY_SPACE:
 			if not driving and not riding and is_zero_approx(lift):
 				jump_speed = 4.5
+		KEY_G: menu("guide")
 		KEY_J: menu("journal")
 		KEY_M: menu("map")
 		KEY_TAB, KEY_Y: menu("inventory")
@@ -212,6 +218,7 @@ func _physics_process(dt: float) -> void:
 	weather.render_weather(self)
 	choose_target()
 	update_hud()
+	guide.update(self,dt)
 	save_timer += dt
 	if save_timer >= 12.0:
 		save_timer = 0.0
@@ -268,6 +275,7 @@ func tick_engine(dt: float) -> void:
 		crank_left = maxf(0, crank_left - dt)
 		if crank_left == 0:
 			ignition = true
+			guide.started=true
 			rpm = 980
 			hud.toast("Мотор завёлся")
 			save_game()
@@ -893,14 +901,15 @@ func update_hud() -> void:
 		goal = World.DEPOT
 		caption = "Склад перевозок"
 	else:
-		hud.navigation.text = "Первая сборка  /  " + shop.missing()
+		if not guide.hints or position_on_map.distance_to(World.GARAGE)>=15:
+			hud.navigation.text = "Сборка двигателя   /   G • справочник"
 		return
 	var angle := wrapf(atan2(- (goal.x - position_on_map.x), - (goal.z - position_on_map.z)) - camera.rotation.y, -PI, PI)
 	var arrow := "↑" if absf(angle) < 0.26 else ("←" if angle > 0 else "→")
 	hud.navigation.text = "%s   %s   %d м" % [arrow, caption, position_on_map.distance_to(goal)]
 
 func menu(which: String) -> void:
-	var captions := {"story": story.TITLE, "main": "Rusty Pickup Simulator", "pause": "Пауза", "confirm": "Начать заново?", "post":"Сельская почта", "water":"Насосная № 2", "depot": "Доска заказов", "shop": "Автозапчасти", "parts":"Комплекты тюнинга", "fluids":"Масла и жидкости", "supplies":"Дорожные товары", "checkout":"Касса", "service":"Сервис", "upgrade": "Верстак тюнинга", "map": "Карта округа", "journal": "Журнал", "inventory": "Инвентарь", "settings": "Настройки", "station": "АЗС «Север»"}
+	var captions := {"guide":"Сборка двигателя", "story": story.TITLE, "main": "Rusty Pickup Simulator", "pause": "Пауза", "confirm": "Начать заново?", "post":"Сельская почта", "water":"Насосная № 2", "depot": "Доска заказов", "shop": "Автозапчасти", "parts":"Комплекты тюнинга", "fluids":"Масла и жидкости", "supplies":"Дорожные товары", "checkout":"Касса", "service":"Сервис", "upgrade": "Верстак тюнинга", "map": "Карта округа", "journal": "Журнал", "inventory": "Инвентарь", "settings": "Настройки", "station": "АЗС «Север»"}
 	hud.open(which, captions[which])
 	weather.patter.stop()
 	weather.update_in=0.0
@@ -911,6 +920,7 @@ func menu(which: String) -> void:
 	if crank_left > 0:
 		crank_left = 0
 	match which:
+		"guide": guide.page(self)
 		"story": story.page(self)
 		"main":
 			hud.paragraph("Соберите мотор в гараже, оживите старый пикап и заработайте на его модернизацию.")
@@ -937,7 +947,7 @@ func menu(which: String) -> void:
 			var channel := AudioServer.get_bus_index("Master")
 			hud.button("Звук • " + ("выключен" if AudioServer.is_bus_mute(channel) else "включён"), func(): AudioServer.set_bus_mute(channel, not AudioServer.is_bus_mute(channel)); menu("settings"))
 			hud.button("Дальность видимости • %d м" % int(camera.far), func(): camera.far = 750 if camera.far > 1000 else 2700; menu("settings"))
-			hud.paragraph("WASD — движение · Мышь — обзор · V — вид от первого или третьего лица · Shift — бег · Ctrl — присесть · Space — прыжок или ручник\nE / ЛКМ — действие · Q — положить предмет на землю · ПКМ — ослабить крепление · F — кабина · I — зажигание\nK — зачистить панель в гараже · L — фары · H — сигнал · Z / R — передачи · J — журнал · Tab — инвентарь · M — карта")
+			hud.paragraph("WASD — движение · Мышь — обзор · V — вид от первого или третьего лица · Shift — бег · Ctrl — присесть · Space — прыжок или ручник\nE / ЛКМ — действие · Q — положить предмет на землю · ПКМ — ослабить крепление · F — кабина · I — зажигание\nK — зачистить панель в гараже · L — фары · H — сигнал · Z / R — передачи · G — гайд по сборке · J — журнал · Tab — инвентарь · M — карта")
 			hud.button("Назад", func(): menu("pause" if session else "main"))
 		"depot","post","water":
 			hud.paragraph("Для грузовых рейсов подгоните собранный пикап. Пешие наряды можно взять сразу и выполнять на мопеде.")
@@ -977,6 +987,7 @@ func menu(which: String) -> void:
 			if not owned.has(true):
 				hud.paragraph("Купленные запчасти появятся здесь.")
 		"journal":
+			hud.button("G • Пошаговая сборка двигателя",func(): menu("guide"))
 			hud.paragraph(story.journal())
 			hud.paragraph("Заказов выполнено: %d" % completed)
 			if job >= 0:
@@ -997,8 +1008,7 @@ func menu(which: String) -> void:
 				hud.button("Отказаться от заказа", func(): end_contract(); menu("journal"))
 			elif shop.assembled():
 				hud.paragraph("Новых заказов нет. Заедьте на склад перевозок и подойдите к доске.")
-			else:
-				hud.paragraph("Первая сборка\nВозьмите деталь с верстака, направьте взгляд на бирюзовое посадочное кольцо под открытым капотом и нажмите E. Поршни соедините с шатунами на верстаке, затем вставьте четыре сборки по очереди. Возьмите гаечный ключ, наведитесь на отмеченное крепление и нажимайте E до полной затяжки. Q кладёт предмет на землю, ПКМ ослабляет выбранное крепление. После сборки залейте не менее 25% масла и антифриза, затем бензин. Каждый нажим E переносит до 25 процентных пунктов, канистра остаётся в руках.\nСледующий шаг: %s." % shop.missing())
+
 		"inventory":
 			hud.paragraph("Мочевой пузырь %d%%   •   Удерживайте U пешком" % int(life.bladder))
 			var available := shop.held == -1 and not driving and not riding and life.active.is_empty()
@@ -1194,6 +1204,9 @@ func begin() -> void:
 
 func new_game() -> void:
 	follow.enabled=false
+	guide.started=false
+	guide.hints=true
+	guide.refresh_in=0
 	story.restore({})
 	weather.restore({})
 	world.store.basket.clear()
@@ -1241,7 +1254,7 @@ func new_game() -> void:
 	recover()
 	world.traffic.restore([],[],truck,moped,hunter.position)
 	save_game()
-	hud.toast("У ворот ждёт мопед. На радиостоле лежит письмо. J • журнал и сборка двигателя")
+	hud.toast("G • пошаговая сборка. На радиостоле лежит письмо, а у ворот ждёт мопед.")
 
 func pack(at: Vector3) -> Array:
 	return [at.x, at.y, at.z]
@@ -1255,7 +1268,7 @@ func save_game() -> void:
 	if not session:
 		return
 	var data := {
-		"version": 9, "ferry_story":{"chapter":story.chapter,"ending":story.ending}, "weather":weather.snapshot(), "third_person":follow.enabled, "basket": world.store.basket, "body_tilt": [truck.rotation.x,truck.rotation.z] if truck.suspension.last.distance_to(truck.position)<0.1 else [], "district": world.sites.state.snapshot(), "glass_condition": glass_condition, "traffic": world.traffic.distances, "traffic_speeds": world.traffic.speeds, "rust": truck.rust, "stage": stage, "job_seconds": job_seconds, "beers": life.beers, "cigarettes": life.cigarettes, "bladder": life.bladder, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
+		"version": 9, "assembly_hints":guide.hints, "first_start":guide.started, "ferry_story":{"chapter":story.chapter,"ending":story.ending}, "weather":weather.snapshot(), "third_person":follow.enabled, "basket": world.store.basket, "body_tilt": [truck.rotation.x,truck.rotation.z] if truck.suspension.last.distance_to(truck.position)<0.1 else [], "district": world.sites.state.snapshot(), "glass_condition": glass_condition, "traffic": world.traffic.distances, "traffic_speeds": world.traffic.speeds, "rust": truck.rust, "stage": stage, "job_seconds": job_seconds, "beers": life.beers, "cigarettes": life.cigarettes, "bladder": life.bladder, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
 		"job": job, "completed": completed, "owned": owned, "installed": installed,
 		"paired": shop.paired, "inserted": shop.inserted, "bolts": shop.bolts, "reservoirs": shop.reservoirs, "canisters": shop.canisters, "held": shop.held,
 		"items": shop.loose_items().map(func(item): return pack(item.position)),
@@ -1359,6 +1372,9 @@ func load_game() -> bool:
 	clock = fposmod(float(data.get("clock", 0.19)), 1.0)
 	story.restore(data.get("ferry_story",{}))
 	weather.restore(data.get("weather",{}))
+	guide.hints=bool(data.get("assembly_hints",true))
+	guide.started=bool(data.get("first_start",shop.assembled() and completed>0))
+	guide.refresh_in=0
 	follow.enabled=bool(data.get("third_person",false))
 	follow.distance=0
 	world.update_daylight(clock,weather.air.x,weather.air.z)

@@ -41,7 +41,8 @@ jobs:
           godot --headless --export-release "Windows Desktop" "$RUNNER_TEMP/windows/RustyPickup.exe"
           test -s "$RUNNER_TEMP/windows/RustyPickup.exe"
           if test -f README.md; then cp README.md "$RUNNER_TEMP/windows/"; fi
-          mkdir -p "$RUNNER_TEMP/windows/Music"
+          mkdir -p "$RUNNER_TEMP/windows/Music" "$RUNNER_TEMP/windows/docs"
+          cp docs/assembly-guide.pdf docs/garage12.jpg "$RUNNER_TEMP/windows/docs/"
           cp Music/README.txt "$RUNNER_TEMP/windows/Music/"
           git archive -o "$RUNNER_TEMP/RustyPickup-Source.zip" HEAD
       - uses: actions/upload-artifact@v4
@@ -82,6 +83,7 @@ jobs:
           if ($game.ExitCode -ne 0) { throw "Game exited with $($game.ExitCode)" }
           $log = Get-Content startup.log -Raw
           if ($log -notmatch 'Godot Engine' -or $log -match 'SCRIPT ERROR|ERROR:') { throw $log }
+          if (!(Test-Path docs/assembly-guide.pdf)) { throw "Missing assembly guide" }
           if (!(Test-Path Music/README.txt)) { throw "Missing Music folder" }
 
   release:
@@ -106,7 +108,7 @@ jobs:
           VERSION_TAG: ${{ github.ref_name }}
         run: |
           set -eu
-          (cd windows && zip -qr ../release/RustyPickup-Windows-x64.zip RustyPickup.exe README.md Music)
+          (cd windows && zip -qr ../release/RustyPickup-Windows-x64.zip RustyPickup.exe README.md Music docs)
           cd release
           unzip -tq RustyPickup-Windows-x64.zip
           unzip -tq RustyPickup-Source.zip

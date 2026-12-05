@@ -114,17 +114,28 @@ func canister(parent: Node3D, at: Vector3, id: int) -> Node3D:
 	var item := Node3D.new()
 	item.position = at
 	parent.add_child(item)
-	world.box(item, Vector3.ZERO, Vector3(0.23, 0.34, 0.32), FLUID_COLORS[id])
-	world.box(item, Vector3(0, 0.195, -0.08), Vector3(0.12, 0.075, 0.10), Color("#363b36"))
-	world.box(item, Vector3(0, 0.185, 0.08), Vector3(0.055, 0.041, 0.12), FLUID_COLORS[id].darkened(0.3))
+	EngineParts.Casting.cover(world,item,Vector3.ZERO,Vector3(0.23,0.34,0.32),FLUID_COLORS[id])
+	for x in [-0.038,0.038]:
+		EngineParts.Casting.pipe(world,item,[Vector3(x,0.163,0.015),Vector3(x,0.216,0.033),Vector3(x,0.216,0.107),Vector3(x,0.166,0.127)],0.014,FLUID_COLORS[id].darkened(0.18))
+	world.cylinder(item,Vector3(0,0.185,-0.094),0.041,0.041,0.03,Color("#363b36"),12)
+	for x in [-0.117,0.117]:
+		for angle in [-0.67,0.67]:
+			var seam:MeshInstance3D=world.box(item,Vector3(x,-0.016,0),Vector3(0.009,0.19,0.012),FLUID_COLORS[id].darkened(0.12))
+			seam.rotation.x=angle
+	world.placard(item,Vector3(0,0.033,0.163),["МАСЛО","ОЖ","АИ-92"][id],0.001)
 	return item
 
 func make_wrench(parent: Node3D, at: Vector3) -> Node3D:
 	var tool := Node3D.new()
 	tool.position = at
 	parent.add_child(tool)
-	world.box(tool, Vector3.ZERO, Vector3(0.29, 0.045, 0.07), Color("#bbb9ad"))
-	world.cylinder(tool, Vector3(0.15, 0.005, 0), 0.08, 0.08, 0.045, Color("#c4c0af"), 7)
+	var steel:=EngineParts.STEEL
+	EngineParts.Casting.cover(world,tool,Vector3.ZERO,Vector3(0.255,0.022,0.036),steel)
+	models.ring(tool,Vector3(-0.141,0,0),0.040,0.012,steel)
+	for side in [-1,1]:
+		var jaw:MeshInstance3D=world.box(tool,Vector3(0.143,0,side*0.022),Vector3(0.059,0.027,0.017),steel)
+		jaw.rotation.y=-side*0.29
+	world.box(tool,Vector3(0.112,0,0),Vector3(0.022,0.027,0.043),steel)
 	return tool
 
 func loose_items() -> Array:

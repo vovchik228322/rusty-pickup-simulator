@@ -74,6 +74,7 @@ func build(map) -> void:
 		wheels.append(tire)
 		if wheel_name.begins_with("Front"):
 			front_wheels.append(hub)
+	build_engine_bay()
 	hood.rotation.x = 1.13
 	for x in [-0.735, 0.735]:
 		var beam := SpotLight3D.new()
@@ -99,6 +100,18 @@ func build(map) -> void:
 	add_child(motor)
 	motor.build(4)
 	paint(PAINT)
+
+func build_engine_bay() -> void:
+	var cradle:=Color("#414a47")
+	for side in [-1,1]:
+		world.box(self,Vector3(side*0.43,0.64,-1.47),Vector3(0.13,0.17,1.36),cradle)
+		var shield:MeshInstance3D=world.box(self,Vector3(side*0.60,0.84,-1.46),Vector3(0.43,0.043,1.27),Color("#494d46"))
+		shield.rotation.z=side*0.28
+		for i in 4:
+			world.box(shield,Vector3(0,0.024,-0.48+i*0.31),Vector3(0.25,0.015,0.024),cradle)
+		world.box(self,Vector3(side*0.24,0.77,-1.45),Vector3(0.21,0.10,0.13),Color("#3e423d"))
+	world.box(self,Vector3(0,0.70,-1.46),Vector3(0.96,0.12,0.17),cradle)
+	world.box(self,Vector3(0,0.70,-2.04),Vector3(1.34,0.085,0.10),cradle)
 
 func reset_suspension() -> void:
 	suspension.reset()
