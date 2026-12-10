@@ -178,6 +178,12 @@ func building(at: Vector3, name_text: String, color: Color) -> void:
 	box(details,Vector3(0.62,0.99,4.66),Vector3(0.14,0.035,0.09),Color("#aab0a6"))
 	for x in [-4,4]:
 		facade_window(details,Vector3(x,2.04,4.50),2.5,1.3)
+	if name_text.is_empty():
+		for z in [-2.4,1.7]:
+			facade_window(details,Vector3(-6.51,1.86,z),1.48,1.39,-PI/2)
+		facade_window(details,Vector3(2.2,2.05,-4.51),1.65,1.28,PI)
+		box(details,Vector3(3.2,5.08,-1.45),Vector3(0.68,2.26,0.76),Color("#925d4c"))
+		box(details,Vector3(3.2,6.20,-1.45),Vector3(0.82,0.16,0.88),Color("#757366"))
 	if not name_text.is_empty():
 		placard(details,Vector3(0,3.25,4.61),name_text,0.019)
 
@@ -353,7 +359,7 @@ func build() -> void:
 		if forest_edge:
 			var side := -1.0 if i % 3 != 0 else 1.0
 			p = Vector3(rng.randf_range(24, 114) * side, 0, rng.randf_range(-575, 240))
-			if blocked(p, 2.9) or (p.x > 0 and p.z > -320 and p.z < 65):
+			if Hills.RELAY_YARD.grow(2.0).has_point(Vector2(p.x,p.z)) or blocked(p, 2.9) or (p.x > 0 and p.z > -320 and p.z < 65):
 				continue
 		if absf(p.x) < (23 if forest_edge else 105) or absf(p.z - ROAD_Z) < 21 or (p.x > 245 and p.x < 455 and p.z > -490 and p.z < -340):
 			continue
@@ -362,6 +368,7 @@ func build() -> void:
 			continue
 		var tall := rng.randf_range(4, 9)
 		scenery.plant(trees,p,tall,self,0.22)
+	preload("res://orchard.gd").plant(self)
 	scenery.horizon(self)
 	scenery.outcrops(self)
 
@@ -438,6 +445,8 @@ func update_daylight(clock: float, cloud := 0.0, mist := 0.0) -> void:
 	last_air=Vector2(cloud,mist)
 	ambient.fog_density=0.00072+0.014*mist+0.0012*cloud
 	ambient.fog_sky_affect=0.08+mist*0.72+cloud*0.07
+	if traffic.is_inside_tree():
+		traffic.daylight(daylight,cloud)
 	if sites.is_inside_tree():
 		sites.set_daylight(daylight)
 	sky_material.set_shader_parameter("daylight",daylight)

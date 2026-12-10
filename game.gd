@@ -17,6 +17,7 @@ var shop := Workshop.new()
 var hud := Hud.new()
 var camera := Camera3D.new()
 var hands := Node3D.new()
+var relay:=preload("res://relay_job.gd").new()
 var story := preload("res://ferry_story.gd").new()
 var follow := preload("res://follow_view.gd").new()
 var weather := preload("res://weather.gd").new()
@@ -102,6 +103,8 @@ func _ready() -> void:
 	props.build(world,truck,beacon)
 	add_child(story)
 	story.build(world,truck)
+	add_child(relay)
+	relay.build(self)
 	add_child(weather)
 	weather.build(world)
 	add_child(follow)
@@ -120,7 +123,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			yaw = clampf(yaw, -1.72, 1.72)
 	if event is InputEventMouseButton and event.pressed and hud.mode.is_empty():
 		if event.button_index == MOUSE_BUTTON_LEFT:
-			interact()
+			if relay.equipped:
+				relay.fire(self)
+			else:
+				interact()
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
 			secondary()
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -144,6 +150,7 @@ func key(code: Key) -> void:
 	if not hud.mode.is_empty():
 		return
 	match code:
+		KEY_1: relay.toggle(self)
 		KEY_V:
 			follow.enabled=not follow.enabled
 			if not follow.enabled and (driving or riding):
@@ -204,6 +211,7 @@ func _physics_process(dt: float) -> void:
 	if not driving:
 		truck.suspension.advance(truck,dt,0,0,truck.payload)
 	tick_engine(dt)
+	world.traffic.populate(dt,truck.position if driving else (moped.position if riding else hunter.position),camera,truck,moped)
 	world.traffic.advance(dt,truck,moped,hunter.position,not riding and not driving)
 	props.advance(dt)
 	world.sites.advance(dt)
@@ -215,6 +223,7 @@ func _physics_process(dt: float) -> void:
 	weather.advance(dt)
 	world.update_daylight(clock,weather.air.x,weather.air.z)
 	update_camera(dt)
+	relay.advance(self,dt)
 	weather.render_weather(self)
 	choose_target()
 	update_hud()
@@ -256,10 +265,8 @@ func drive_step(dt: float, throttle: float, turn: float, handbrake: bool) -> voi
 	torque *= (1.0 - 0.68 * wear) * (1.0 - (gear - 1) * 0.11)
 	var limit := minf(29.5 + 2.5 * int(installed[0]) + 5.0 * int(installed[4]), gear * 8.5)
 	var grip := 0.68 if installed[1] else 0.14
-	if installed[1] and absf(truck.position.x) > 5.0:
-		torque *= 1.32
 	var brakes := 12.0 * (1.55 if installed[2] else 1.0)
-	var collision_speed := truck.drive(dt, throttle if ignition else 0.0, turn, handbrake, torque, grip, limit, brakes, moped)
+	var collision_speed := truck.drive(dt, throttle if ignition else 0.0, turn, handbrake, torque, grip, limit, brakes, moped,weather.wetness)
 	if collision_speed > 2.0:
 		var damage := minf(0.85,0.00095*pow(collision_speed-2.0,2))
 		wear = minf(1,wear+damage)
@@ -535,6 +542,8 @@ func choose_target() -> void:
 	if job >= 0 and kind() != "rally" and hunter.position.distance_to(destination()) < interaction_radius():
 		set_target("delivery", -1, current_step()[1])
 
+	if relay.stage in [1,2,5] and relay.near(self):
+		set_target("relay",-1,"Почтовая ячейка 047" if relay.stage==1 else "Пульт весовой")
 	if target.is_empty() and story.near(self):
 		set_target("story",-1,story.TASKS[story.chapter])
 
@@ -581,6 +590,7 @@ func interact() -> void:
 		"hood": truck.hood.rotation.x = 0 if truck.hood.rotation.x > 0.4 else 1.13
 		"door": truck.door.rotation.y = 0 if truck.door.rotation.y != 0 else -1.05
 		"gate": truck.tailgate.rotation.x = 0 if truck.tailgate.rotation.x != 0 else PI / 2
+		"relay": menu("relay")
 		"story": menu("story")
 		"station": menu("station")
 		"depot": menu("depot")
@@ -883,6 +893,12 @@ func update_hud() -> void:
 		hud.prompt.text = "Пройдите между флагами по ходу маршрута"
 	if kind() == "rescue" and stage == 1 and not driving and not riding and hunter.position.distance_to(destination()) < 2.1:
 		hud.prompt.text = "Удерживайте E   •   запуск %d%%" % int(repair_time/3*100) if shop.held == -1 else "Q   Освободить руки"
+	if relay.equipped:
+		hud.objective.text="Импульсник   /   ЛКМ • огонь   /   1 • убрать"
+	if relay.stage==3:
+		hud.navigation.text="Весовая • отключено %d/4   /   Щит %d/4"%[relay.hits.count(2),relay.shield]
+		hud.crosshair.visible=true
+		return
 	hud.crosshair.visible = not driving and not riding
 	hud.navigation.text = ""
 	var goal: Vector3
@@ -894,6 +910,9 @@ func update_hud() -> void:
 			caption += " • цело %d/%d • $%d" % [intact_panes(),props.PANES,reward_due()]
 		if JOBS[job].has("seconds"):
 			caption += " • %d с" % ceili(job_seconds)
+	elif relay.stage in [1,2,4]:
+		goal=relay.point()
+		caption=relay.GOALS[relay.stage]
 	elif story.chapter>0 and not story.ending:
 		goal=story.point()
 		caption=story.TASKS[story.chapter]
@@ -909,7 +928,7 @@ func update_hud() -> void:
 	hud.navigation.text = "%s   %s   %d м" % [arrow, caption, position_on_map.distance_to(goal)]
 
 func menu(which: String) -> void:
-	var captions := {"guide":"Сборка двигателя", "story": story.TITLE, "main": "Rusty Pickup Simulator", "pause": "Пауза", "confirm": "Начать заново?", "post":"Сельская почта", "water":"Насосная № 2", "depot": "Доска заказов", "shop": "Автозапчасти", "parts":"Комплекты тюнинга", "fluids":"Масла и жидкости", "supplies":"Дорожные товары", "checkout":"Касса", "service":"Сервис", "upgrade": "Верстак тюнинга", "map": "Карта округа", "journal": "Журнал", "inventory": "Инвентарь", "settings": "Настройки", "station": "АЗС «Север»"}
+	var captions := {"relay":relay.TITLE,"guide":"Сборка двигателя", "story": story.TITLE, "main": "Rusty Pickup Simulator", "pause": "Пауза", "confirm": "Начать заново?", "post":"Сельская почта", "water":"Насосная № 2", "depot": "Доска заказов", "shop": "Автозапчасти", "parts":"Комплекты тюнинга", "fluids":"Масла и жидкости", "supplies":"Дорожные товары", "checkout":"Касса", "service":"Сервис", "upgrade": "Верстак тюнинга", "map": "Карта округа", "journal": "Журнал", "inventory": "Инвентарь", "settings": "Настройки", "station": "АЗС «Север»"}
 	hud.open(which, captions[which])
 	weather.patter.stop()
 	weather.update_in=0.0
@@ -920,6 +939,7 @@ func menu(which: String) -> void:
 	if crank_left > 0:
 		crank_left = 0
 	match which:
+		"relay": relay.page(self)
 		"guide": guide.page(self)
 		"story": story.page(self)
 		"main":
@@ -950,6 +970,8 @@ func menu(which: String) -> void:
 			hud.paragraph("WASD — движение · Мышь — обзор · V — вид от первого или третьего лица · Shift — бег · Ctrl — присесть · Space — прыжок или ручник\nE / ЛКМ — действие · Q — положить предмет на землю · ПКМ — ослабить крепление · F — кабина · I — зажигание\nK — зачистить панель в гараже · L — фары · H — сигнал · Z / R — передачи · G — гайд по сборке · J — журнал · Tab — инвентарь · M — карта")
 			hud.button("Назад", func(): menu("pause" if session else "main"))
 		"depot","post","water":
+			if which=="depot" and relay.stage in [0,4]:
+				hud.button("Диспетчер • "+relay.TITLE,func(): menu("relay"))
 			hud.paragraph("Для грузовых рейсов подгоните собранный пикап. Пешие наряды можно взять сразу и выполнять на мопеде.")
 			for i in JOBS.size():
 				var entry: Dictionary = JOBS[i]
@@ -988,6 +1010,7 @@ func menu(which: String) -> void:
 				hud.paragraph("Купленные запчасти появятся здесь.")
 		"journal":
 			hud.button("G • Пошаговая сборка двигателя",func(): menu("guide"))
+			hud.paragraph(relay.journal())
 			hud.paragraph(story.journal())
 			hud.paragraph("Заказов выполнено: %d" % completed)
 			if job >= 0:
@@ -1100,6 +1123,8 @@ func draw_map(control: Control) -> void:
 		control.draw_string(font, p + Vector2(12, 4), point[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#f9e3be"))
 	if job >= 0:
 		control.draw_circle(map_point(current_step()[0]), 10, Color("#ffd761"), false, 2)
+	if relay.stage in [1,2,3,4]:
+		control.draw_circle(map_point(relay.point()),11,Color("#da967b"),false,2)
 	if not story.ending:
 		control.draw_circle(map_point(story.point()),9,Color("#b8e4fd"),false,2)
 	var p := map_point(truck.position).clamp(Vector2(12, 15), Vector2(979, 375))
@@ -1208,6 +1233,7 @@ func new_game() -> void:
 	guide.hints=true
 	guide.refresh_in=0
 	story.restore({})
+	relay.restore({})
 	weather.restore({})
 	world.store.basket.clear()
 	world.store.receipt=""
@@ -1268,7 +1294,7 @@ func save_game() -> void:
 	if not session:
 		return
 	var data := {
-		"version": 9, "assembly_hints":guide.hints, "first_start":guide.started, "ferry_story":{"chapter":story.chapter,"ending":story.ending}, "weather":weather.snapshot(), "third_person":follow.enabled, "basket": world.store.basket, "body_tilt": [truck.rotation.x,truck.rotation.z] if truck.suspension.last.distance_to(truck.position)<0.1 else [], "district": world.sites.state.snapshot(), "glass_condition": glass_condition, "traffic": world.traffic.distances, "traffic_speeds": world.traffic.speeds, "rust": truck.rust, "stage": stage, "job_seconds": job_seconds, "beers": life.beers, "cigarettes": life.cigarettes, "bladder": life.bladder, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
+		"version": 9, "relay":relay.snapshot(), "assembly_hints":guide.hints, "first_start":guide.started, "ferry_story":{"chapter":story.chapter,"ending":story.ending}, "weather":weather.snapshot(), "third_person":follow.enabled, "basket": world.store.basket, "body_tilt": [truck.rotation.x,truck.rotation.z] if truck.suspension.last.distance_to(truck.position)<0.1 else [], "district": world.sites.state.snapshot(), "glass_condition": glass_condition, "traffic_trips":world.traffic.trip_snapshot(), "traffic": world.traffic.distances, "traffic_speeds": world.traffic.speeds, "rust": truck.rust, "stage": stage, "job_seconds": job_seconds, "beers": life.beers, "cigarettes": life.cigarettes, "bladder": life.bladder, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
 		"job": job, "completed": completed, "owned": owned, "installed": installed,
 		"paired": shop.paired, "inserted": shop.inserted, "bolts": shop.bolts, "reservoirs": shop.reservoirs, "canisters": shop.canisters, "held": shop.held,
 		"items": shop.loose_items().map(func(item): return pack(item.position)),
@@ -1371,6 +1397,7 @@ func load_game() -> bool:
 	manual = data.get("manual", false)
 	clock = fposmod(float(data.get("clock", 0.19)), 1.0)
 	story.restore(data.get("ferry_story",{}))
+	relay.restore(data.get("relay",{}))
 	weather.restore(data.get("weather",{}))
 	guide.hints=bool(data.get("assembly_hints",true))
 	guide.started=bool(data.get("first_start",shop.assembled() and completed>0))
@@ -1383,6 +1410,6 @@ func load_game() -> bool:
 	lift = 0
 	jump_speed = 0
 	world.store.restore_cart(self,data.get("basket",{}))
-	world.traffic.restore(data.get("traffic",[]),data.get("traffic_speeds",[]),truck,moped,hunter.position)
+	world.traffic.restore(data.get("traffic",[]),data.get("traffic_speeds",[]),truck,moped,hunter.position,data.get("traffic_trips",[]))
 	update_contract()
 	return true

@@ -5,7 +5,9 @@ const ROAD_Z := -347.0
 const TILE_CELLS := 48
 const HALF_MAP := 1500
 # Graded rectangles include forecourts, roadside stops, the village, and the lake basin.
+const RELAY_YARD:=Rect2(-80,-469,51,38)
 const CLEARINGS := [
+	RELAY_YARD,
 	Rect2(-8,-5,40,31), Rect2(21,29,30,26), Rect2(0,-71,30,34),
 	Rect2(26,-128,61,80), Rect2(-31,-144,33,32), Rect2(1,-207,32,31),
 	Rect2(-11,-315,10,14), Rect2(0,-288,30,33), Rect2(-32,-470,33,32),

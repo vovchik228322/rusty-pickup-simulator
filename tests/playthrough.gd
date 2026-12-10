@@ -177,8 +177,11 @@ func test_county(game: Game) -> void:
 	game.driving = true
 	game.truck.position = Vector3(28,0,World.ROAD_Z)
 	game.truck.rotation = Vector3(0,-PI/2,0)
-	drive_for(game,5,1)
-	check(game.truck.position.x > 45 and game.truck.position.y > 1 and game.truck.rotation.x > 0.02, "Pickup failed to climb dirt ridge")
+	var uphill_pitch:=0.0
+	for frame in 300:
+		drive_for(game,STEP,1)
+		uphill_pitch=maxf(uphill_pitch,game.truck.rotation.x)
+	check(game.truck.position.x > 45 and game.truck.position.y > 1 and uphill_pitch > 0.02, "Pickup failed to climb dirt ridge")
 	game.moped.position = Vector3(53,0,World.ROAD_Z+3)
 	game.moped.rotation.y = -PI/2
 	game.moped.ride(STEP,1,0,false,game.truck)
@@ -677,6 +680,119 @@ func test_first_start_guide(game:Game) -> void:
 	guide.update(game,1)
 	check(game.hud.guide_panel.visible and guide.marker.visible and not guide.started,"New game did not restore initial help")
 
+func test_local_traffic_and_ground(game:Game) -> void:
+	game.new_game()
+	var traffic:=game.world.traffic
+	var focus:=Vector3(223,0,World.ROAD_Z)
+	game.hunter.position=focus
+	game.yaw=0
+	game.update_camera()
+	for car in traffic.cars: car.hide()
+	for i in 12:
+		traffic.populate(0.7,focus,game.camera,game.truck,game.moped)
+	var count:=0
+	for i in traffic.cars.size():
+		var car:=traffic.cars[i]
+		if not car.visible: continue
+		count+=1
+		check(traffic.routes[i]>=2 and car.position.distance_to(focus)>40 and car.position.distance_to(focus)<158,"Traffic spawned outside road neighborhood")
+		check(not game.camera.is_position_in_frustum(car.position+Vector3.UP),"Traffic popped into view")
+	check(count>0,"No traffic near the ridge road")
+	var trips:=traffic.trip_snapshot()
+	game.save_game()
+	check(game.load_game() and traffic.trip_snapshot()==trips,"Active trips did not survive load")
+	traffic.populate(1.0,Vector3(870,0,-920),game.camera,game.truck,game.moped)
+	check(traffic.cars.all(func(car):return not car.visible),"Remote cars kept simulating")
+	check(not traffic.blocked(traffic.cars[0].position,0.2),"Inactive traffic blocks a lane")
+	var coast:Array[float]=[]
+	# Both reference patches are level. Use the same entry speed and no engine torque.
+	for sample in [[Vector3(0,0,320),0.0],[Vector3(-53,0,-441),0.0],[Vector3(-53,0,-441),1.0]]:
+		game.truck.position=sample[0]
+		game.truck.rotation=Vector3.ZERO
+		game.truck.speed=18
+		game.truck.reset_suspension()
+		game.truck.drive(STEP,0,0,false,3.9,0.14,8.5,12,game.moped,sample[1])
+		check(game.truck.speed>17.7,"Speed snapped to a surface limit on entry")
+		for i in 29: game.truck.drive(STEP,0,0,false,3.9,0.14,8.5,12,game.moped,sample[1])
+		coast.append(game.truck.speed)
+	check(coast[0]>coast[1]+0.3 and coast[1]>coast[2]+0.2,"Grass and moisture did not increase coasting losses")
+
+func test_relay_job(game:Game) -> void:
+	game.new_game()
+	var relay:=game.relay
+	var balance:=game.money
+	game.hunter.position=World.DEPOT
+	game.key(KEY_E)
+	story_button(game,"Диспетчер")
+	story_button(game,"Взять письмо")
+	game.hunter.position=relay.MAIL
+	game.key(KEY_E)
+	story_button(game,"Забрать пломбу")
+	game.hunter.position=relay.YARD
+	game.update_camera()
+	game.key(KEY_E)
+	story_button(game,"Включить считыватель")
+	check(relay.stage==3 and relay.equipped,"Mission did not issue pulse tool")
+	game.hunter.position+=Vector3.RIGHT*55
+	game.update_camera()
+	relay.advance(game,STEP)
+	check(relay.stage==2 and game.money==balance,"Failed shift could not be retried")
+	game.hunter.position=relay.YARD
+	game.update_camera()
+	game.key(KEY_E)
+	story_button(game,"Включить считыватель")
+	await physics_frame
+	# Standing clear of the stacks gives sight of each wave through the normal crosshair.
+	game.hunter.position=relay.YARD+Vector3(0,0,6.8)
+	for i in 4:
+		for hit in 2:
+			relay.advance(game,0.26)
+			game.update_camera()
+			var eye:Vector3=game.camera.position
+			var dir:=eye.direction_to(relay.drones[i].position)
+			game.yaw=atan2(-dir.x,-dir.z)
+			game.pitch=asin(dir.y)
+			game.update_camera()
+			var mouse:=InputEventMouseButton.new()
+			mouse.button_index=MOUSE_BUTTON_LEFT
+			mouse.pressed=true
+			game._unhandled_input(mouse)
+			check(relay.hits[i]==hit+1,"Pulse did not hit drone %d"%i)
+			if i==0 and hit==1:
+				check(game.load_game() and relay.hits[0]==2 and relay.stage==3,"Saved drone damage lost")
+	check(relay.stage==4,"Archive did not survive both waves")
+	game.hunter.position=World.DEPOT
+	game.key(KEY_E)
+	story_button(game,"Диспетчер")
+	story_button(game,"Отдать оригинал")
+	check(relay.stage==5 and relay.ending==2 and game.money==balance+1150,"Payroll ending failed")
+	check(game.load_game() and relay.ending==2 and game.money==balance+1150,"Payout lost on resume")
+	game.hunter.position=relay.YARD
+	game.key(KEY_E)
+	story_button(game,"Взяться за смену")
+	check(relay.stage==3 and relay.drill and relay.hits.max()==0,"Optional repeat remained locked")
+	relay.interrupt_shift(game)
+	check(relay.stage==5 and relay.ending==2 and game.money==balance+1150,"Retry erased ending or paid twice")
+	# Resolve the alternative branch from the same pre-payout progress.
+	relay.restore({"stage":4})
+	game.money=balance
+	game.hunter.position=World.DEPOT
+	game.key(KEY_E)
+	story_button(game,"Диспетчер")
+	story_button(game,"Передать запись")
+	check(relay.ending==1 and game.money==balance+1350,"Radio ending failed")
+	game.hunter.position=relay.YARD+Vector3(0,0,6.8)
+	game.update_camera()
+	relay.restore({"stage":3,"shield":1,"equipped":true})
+	var at:=game.hands.position-Vector3.UP*0.41
+	relay.drones[0].position=at+Vector3.RIGHT*0.60
+	relay.pulse(game,relay.drones[0],at)
+	relay.advance(game,0.07)
+	check(relay.stage==2 and relay.bolts.is_empty(),"Hostile pulse or shield checkpoint failed")
+	var blocked:=relay.collision(game,relay.YARD+Vector3(-5,0.65,-1),relay.YARD+Vector3(-9,0.65,-1))
+	check(blocked.x>relay.YARD.x-8,"Lumber stack did not intercept fire")
+	game.new_game()
+
 func run() -> void:
 	var game := Game.new()
 	root.add_child(game)
@@ -895,6 +1011,8 @@ func run() -> void:
 	DirAccess.remove_absolute(music_path.path_join("sample.wav"))
 	DirAccess.remove_absolute(music_path)
 	test_drivetrain_and_store(game)
+	test_local_traffic_and_ground(game)
+	await test_relay_job(game)
 	test_first_start_guide(game)
 	await test_weather_camera_story(game)
 	# Allow playback requests issued in the same simulated frame to reach the audio mixer.

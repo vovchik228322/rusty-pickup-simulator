@@ -74,18 +74,29 @@ static func utility(traffic, style: String, tone: Color) -> Node3D:
 		for i in 3:
 			map.box(car,Vector3(0,0.98+i*0.19,tail),Vector3(1.88,0.14,0.07),Color("#927657"))
 	var wheels: Array[Node3D] = []
+	var donor:Node3D=preload("res://assets/vehicles/meridian.glb").instantiate()
 	for side in [-1,1]:
 		for z in [-axle,axle]:
-			var hub := Node3D.new()
+			var wheel_name:String=("Front" if z<0 else "Rear")+("L" if side<0 else "R")
+			var hub:MeshInstance3D=donor.get_node(wheel_name)
+			hub.owner=null
+			donor.remove_child(hub)
 			car.add_child(hub)
 			hub.position=Vector3(side*0.85,radius,z)
-			map.cylinder(hub,Vector3.ZERO,radius,radius,0.24,rubber,32).rotation.z=PI/2
-			map.cylinder(hub,Vector3(side*0.125,0,0),radius*0.57,radius*0.59,0.035,trim,24).rotation.z=PI/2
-			map.cylinder(hub,Vector3(side*0.154,0,0),radius*0.24,radius*0.22,0.034,steel,16).rotation.z=PI/2
-			for i in 6:
-				var angle:=TAU*i/6.0
-				map.cylinder(hub,Vector3(side*0.151,radius*0.42*cos(angle),radius*0.42*sin(angle)),0.024,0.024,0.012,steel,8).rotation.z=PI/2
+			hub.scale=Vector3(1.20,radius/0.353,radius/0.353)
+			map.surfaces.dress_tyre(hub,0.353)
 			wheels.append(hub)
+			var arch:=PackedVector3Array()
+			for i in 17:
+				var angle:=PI*i/16
+				arch.append(Vector3(side*0.952,radius+sin(angle)*(radius+0.067),z+cos(angle)*(radius+0.067)))
+			preload("res://engine_casting.gd").pipe(map,car,arch,0.028,tone.darkened(0.20))
+		map.box(car,Vector3(side*0.68,0.90,nose-0.048),Vector3(0.206,0.15,0.02),Color("#fff3c8"))
+		for j in 5:
+			map.box(car,Vector3(side*0.68+(j-2)*0.037,0.90,nose-0.061),Vector3(0.005,0.139,0.009),Color("#c8c0a3"))
+		var wiper:MeshInstance3D=map.box(car,Vector3(side*0.39,1.235,-0.935),Vector3(0.52,0.018,0.016),rubber)
+		wiper.rotation.z=side*0.075
+	donor.free()
 	traffic.rider(car,Vector3(-0.41,1.02,-0.20),Color("#7a6252"),true)
 	car.set_meta("wheels",wheels)
 	car.set_meta("wheel_radius",radius)

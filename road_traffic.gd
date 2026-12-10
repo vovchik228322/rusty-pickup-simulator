@@ -41,65 +41,23 @@ func rider(parent: Node3D, at: Vector3, jacket: Color, seated: bool) -> Node3D:
 	return actor
 
 func vehicle(tone: Color, wagon: bool) -> Node3D:
-	var car := Node3D.new()
+	var car:Node3D=(preload("res://assets/vehicles/alder.glb") if wagon else preload("res://assets/vehicles/meridian.glb")).instantiate()
 	add_child(car)
-	var paint: Material = world.material(tone)
-	var metal := Color("#b0b4a9")
-	Shape.shell(car,[Vector4(-2.10,0.66,1.48,0.35),Vector4(-1.86,0.72,1.81,0.54),Vector4(-0.74,0.76,1.84,0.58),Vector4(1.63,0.75,1.82,0.58),Vector4(2.07,0.72,1.65,0.46)],0.26,paint)
-	var rear := 1.69 if wagon else 0.96
-	Shape.shell(car,[Vector4(-0.53,1.59,1.37,0.07), Vector4(-0.39,1.62,1.46,0.11),Vector4(rear-0.12,1.62,1.49,0.11),Vector4(rear,1.58,1.44,0.07)],0.35,paint)
-	for sx in [-1,1]:
-		for z in [-0.73,0.35,rear]:
-			var post: MeshInstance3D = world.box(car,Vector3(sx*0.72,1.29,z),Vector3(0.066,0.62,0.083),tone)
-			if z < 0:
-				post.rotation.x = 0.64
-		world.box(car,Vector3(sx*0.9,0.84,0.38),Vector3(0.033,0.051,2.85),metal)
-		for z in [-0.08,0.78]:
-			world.box(car,Vector3(sx*0.928,0.955,z),Vector3(0.025,0.03,0.14),Color("#363d39"))
-		world.box(car,Vector3(sx*0.67,0.78,-2.066),Vector3(0.32,0.16,0.09),Color("#f9e3b2"))
-		world.box(car,Vector3(sx*0.68,0.79,2.044),Vector3(0.25,0.14,0.08),Color("#9a352d"))
-	var glass: ShaderMaterial = world.surfaces.glass(true)
-	var wind: MeshInstance3D = world.box(car,Vector3(0,1.29,-0.73),Vector3(1.40,0.67,0.024),Color.WHITE)
-	wind.rotation.x = 0.64
-	wind.material_override = glass
-	var rear_window: MeshInstance3D = world.box(car,Vector3(0,1.30,rear),Vector3(1.40,0.53,0.024),Color.WHITE)
-	rear_window.material_override = glass
-	for side in [-1,1]:
-		var side_glass: MeshInstance3D = world.box(car,Vector3(side*0.72,1.30,(rear-0.44)/2),Vector3(0.018,0.51,rear+0.44),Color.WHITE)
-		side_glass.material_override = glass
-		world.box(car,Vector3(side*0.77,1.038,(rear-0.63)/2),Vector3(0.07,0.037,rear+0.63),metal)
-		world.box(car,Vector3(side*0.91,0.58,0.05),Vector3(0.045,0.06,2.25),Color("#404647"))
-		world.box(car,Vector3(side*0.83,1.10,-0.56),Vector3(0.19,0.04,0.053),metal)
-		world.box(car,Vector3(side*0.96,1.14,-0.58),Vector3(0.19,0.10,0.12),tone)
-		world.box(car,Vector3(side*0.89,0.90,-1.7),Vector3(0.033,0.057,0.14),Color("#bd783c"))
-		world.box(car,Vector3(side*0.902,0.786,0.30),Vector3(0.013,0.35,0.016),tone.darkened(0.43))
-		world.box(car,Vector3(side*0.67,0.78,-2.12),Vector3(0.25,0.12,0.015),Color("#fff0c8"))
-	world.box(car,Vector3(0,0.63,2.099),Vector3(1.72,0.10,0.10),metal)
-	world.box(car,Vector3(0,0.984,-0.61),Vector3(1.44,0.13,0.22),Color("#444c49"))
-	var steering := Shape.hoop(car,0.135,0.158,0.028,world.material(Color("#353b37")))
-	steering.rotation = Vector3(1.04,0,0)
-	steering.position = Vector3(-0.39,1.14,-0.34)
-	world.box(car,Vector3(0,0.63,-2.11),Vector3(1.75,0.094,0.095),metal)
-	world.box(car,Vector3(0,0.79,-2.10),Vector3(0.72,0.13,0.042),Color("#363d39"))
-	for i in 4:
-		world.box(car,Vector3(0,0.735+i*0.035,-2.125),Vector3(0.70,0.012,0.012),metal)
-	var plate: Label3D = world.placard(car,Vector3(0,0.588,-2.17),"СОСНА",0.0015,PI)
-	plate.outline_size = 1
-	for x in [-0.39,0.39]:
-		world.box(car,Vector3(x,1.09,0.20),Vector3(0.44,0.43,0.12),Color("#514b42"))
-	rider(car,Vector3(-0.39,0.87,0),Color("#637b83"),true)
-	var wheels: Array[Node3D] = []
-	for side in [-1,1]:
-		for z in [-1.33,1.33]:
-			var hub := Node3D.new()
-			car.add_child(hub)
-			hub.position = Vector3(side*0.86,0.36,z)
-			world.cylinder(hub,Vector3.ZERO,0.35,0.35,0.19,Color("#272c2a"),20).rotation.z = PI/2
-			world.cylinder(hub,Vector3(side*0.103,0,0),0.19,0.19,0.025,metal,12).rotation.z = PI/2
-			for i in 5:
-				var a := i*TAU/5.0
-				world.cylinder(hub,Vector3(side*0.121,0.11*cos(a),0.11*sin(a)),0.022,0.022,0.008,Color("#48514e"),8).rotation.z = PI/2
-			wheels.append(hub)
+	var body:MeshInstance3D=car.get_node("Coachwork")
+	for i in body.mesh.get_surface_count():
+		var base:StandardMaterial3D=body.mesh.surface_get_material(i)
+		if base.resource_name.begins_with("County glazing"):
+			body.set_surface_override_material(i,world.surfaces.glass(false))
+		elif "enamel" in base.resource_name and base.resource_name!="Wheel enamel":
+			var paint:StandardMaterial3D=base.duplicate()
+			paint.albedo_color=tone
+			body.set_surface_override_material(i,paint)
+	rider(car,Vector3(-0.37,0.87,-0.13),Color("#637b83"),true)
+	var wheels: Array[Node3D]=[]
+	for name in ["FrontL","FrontR","RearL","RearR"]:
+		var hub:MeshInstance3D=car.get_node(name)
+		world.surfaces.dress_tyre(hub,0.353)
+		wheels.append(hub)
 	car.set_meta("wheels",wheels)
 	return car
 
@@ -122,8 +80,55 @@ func work_pickup(color: Color) -> Node3D:
 	car.set_meta("wheels",[car.get_node("FrontL"),car.get_node("FrontR"),car.get_node("RearL"),car.get_node("RearR")])
 	return car
 
+# A shared pair of emissive materials makes the lamp faces readable in fog.
+# Only nearby cars cast a headlight on the road.
+var lamp_glass:=StandardMaterial3D.new()
+var rear_glass:=StandardMaterial3D.new()
+var beams:Array[SpotLight3D]=[]
+var beam_strength:=0.0
+
+func fit_lights(car:Node3D,index:int) -> void:
+	var nose:float=[-2.27,-2.27,-2.48,-2.44,-2.44,-1.91][index]
+	var tail:float=[2.18,2.27,2.46,2.49,2.49,1.79][index]
+	var front_y:float=[0.768,0.77,1.04,0.90,0.90,0.90][index]
+	var front_x:float=[0.701,0.624,0.735,0.68,0.68,0.68][index]
+	for side in [-1,1]:
+		var lens:MeshInstance3D
+		if index==0:
+			lens=world.cylinder(car,Vector3(side*front_x,front_y,nose),0.065,0.065,0.008,Color.WHITE,24)
+			lens.rotation.x=PI/2
+		else:
+			lens=world.box(car,Vector3(side*front_x,front_y,nose),Vector3(0.18,0.096,0.009),Color.WHITE)
+		lens.material_override=lamp_glass
+		world.box(car,Vector3(side*(0.65 if index<2 else 0.76),0.785 if index<2 else 0.74,tail),Vector3(0.15,0.077,0.009),Color.WHITE).material_override=rear_glass
+	var beam:=SpotLight3D.new()
+	car.add_child(beam)
+	beam.position=Vector3(0,front_y,nose-0.09)
+	beam.rotation.x=-0.12
+	beam.spot_range=36
+	beam.spot_angle=30
+	beam.light_color=Color("#ffe6b4")
+	beam.hide()
+	beams.append(beam)
+	if index<2:
+		var plate:Label3D=world.placard(car,Vector3(0,0.60,nose-0.073),"К 047 СК" if index==0 else "А 318 СК",0.00092,PI)
+		plate.outline_size=0
+		plate.modulate=Color("#263334")
+
+func daylight(value:float,cloud:float) -> void:
+	beam_strength=1.0-smoothstep(0.22,0.60,value-0.20*cloud)
+	lamp_glass.emission_energy_multiplier=beam_strength*2.7
+	rear_glass.emission_energy_multiplier=0.15+beam_strength*1.6
+	for beam in beams: beam.light_energy=beam_strength*2.4
+
 func build(map) -> void:
 	world = map
+	lamp_glass.albedo_color=Color("#e5dbb6")
+	lamp_glass.emission_enabled=true
+	lamp_glass.emission=Color("#ffe3a3")
+	rear_glass.albedo_color=Color("#982c28")
+	rear_glass.emission_enabled=true
+	rear_glass.emission=Color("#ee4230")
 	var colors := ["#687f8c","#a36e48","#768165","#b9aa89","#804d46","#637c76"]
 	var styles := ["Седан","Универсал","Пикап","Почтовый фургон","Бортовой грузовик","Вездеход"]
 	for i in STARTS.size():
@@ -135,10 +140,12 @@ func build(map) -> void:
 			car.set_meta("wheel_radius",0.425)
 		else:
 			car=preload("res://fleet.gd").utility(self,styles[i],Color(colors[i]))
+		fit_lights(car,i)
 		car.set_meta("model",styles[i])
 		cars.append(car)
 		tyres.append(car.get_meta("wheels"))
-		distances.append(STARTS[i])
+		routes.append(i%2)
+		distances.append(projected(i%2,Vector3(0,0,30-i*42)))
 		speeds.append(10.0)
 		place(i)
 	stranded = vehicle(Color("#a57d4a"),true)
@@ -155,35 +162,115 @@ func build(map) -> void:
 		var lead: MeshInstance3D = world.box(pack,Vector3(-0.21,0.10,0.04-i*0.11),Vector3(0.34,0.026,0.027),Color("#353532") if i else Color("#bc483a"))
 		lead.rotation.z = -0.19
 
-func restore(saved: Array, saved_speeds: Array, truck: Node3D, bike: Node3D, foot: Vector3) -> void:
-	recently_repaired = false
+# A trip runs once between road endpoints. Empty slots are reused outside the camera view.
+const SPAN := 1090.0
+const SIDE_SPAN := 272.0
+var routes: Array[int]=[]
+var spawn_in:=0.0
+var cursor:=0
+
+func trip_length(route:int) -> float:
+	return SPAN if route<2 else SIDE_SPAN
+
+func point_on(route:int, distance:float) -> Vector3:
+	var d:=clampf(distance,0,trip_length(route))
+	var shoulder:=smoothstep(trip_length(route)-20.0,trip_length(route)-2.0,d)*3.9
+	match route:
+		0: return Vector3(RADIUS+shoulder,0,500.0-d)
+		1: return Vector3(-RADIUS-shoulder,0,-590.0+d)
+		2: return Vector3(12.0+d,0,world.ROAD_Z+1.55+shoulder)
+		_: return Vector3(284.0-d,0,world.ROAD_Z-1.55-shoulder)
+
+func projected(route:int, at:Vector3) -> float:
+	match route:
+		0: return 500-at.z
+		1: return at.z+590
+		2: return at.x-12
+		_: return 284-at.x
+
+func restore(saved:Array, saved_speeds:Array, truck:Node3D, bike:Node3D, foot:Vector3, trips:Array=[]) -> void:
+	recently_repaired=false
+	spawn_in=0
+	cursor=0
 	for i in cars.size():
-		distances[i] = fposmod(float(saved[i]),LAP) if i < saved.size() else STARTS[i]
-		speeds[i] = clampf(float(saved_speeds[i]),0,13) if i < saved_speeds.size() else 10.0
+		var route:=i%2
+		var distance:=projected(route,foot)+([25.0,66.0,-54.0,-93.0,116.0,-138.0][i] as float)
+		var active:=distance>0 and distance<SPAN and absf(foot.x)<175
+		if i<saved.size() and i<trips.size():
+			route=clampi(int(trips[i]),0,3)
+			active=int(trips[i])>=0
+			distance=float(saved[i])
+		elif i<saved.size():
+			# Pre-0.13 saves used distance around a closed highway circuit.
+			var old:=fposmod(float(saved[i]),LAP)
+			route=0 if old<STRAIGHT+TURN else 1
+			var z:=SOUTH-minf(old,STRAIGHT) if route==0 else NORTH+minf(old-STRAIGHT-TURN,STRAIGHT)
+			distance=projected(route,Vector3(0,0,z))
+		routes[i]=route
+		distances[i]=clampf(distance,0,trip_length(route))
+		speeds[i]=clampf(float(saved_speeds[i]),0,13) if i<saved_speeds.size() else 9.0
 		place(i)
 		if saved.is_empty():
-			while occupies(cars[i],truck.position,2.5) or occupies(cars[i],bike.position,1.2) or occupies(cars[i],foot,0.4):
-				distances[i] = fposmod(distances[i]+9,LAP)
-				place(i)
+			active=active and not occupies(cars[i],truck.position,3.0) and not occupies(cars[i],bike.position,2.0) and not occupies(cars[i],foot,1.0)
+		cars[i].visible=active
 
-func path_at(distance: float) -> Vector3:
-	var d := fposmod(distance,LAP)
-	if d < STRAIGHT:
-		return Vector3(RADIUS,0,SOUTH-d)
-	d -= STRAIGHT
-	if d < TURN:
-		return Vector3(RADIUS*cos(d/RADIUS),0,NORTH-RADIUS*sin(d/RADIUS))
-	d -= TURN
-	if d < STRAIGHT:
-		return Vector3(-RADIUS,0,NORTH+d)
-	var angle := (d-STRAIGHT)/RADIUS
-	return Vector3(-RADIUS*cos(angle),0,SOUTH+RADIUS*sin(angle))
+func trip_snapshot() -> Array:
+	var result: Array=[]
+	for i in cars.size():
+		result.append(routes[i] if cars[i].visible else -1)
+	return result
 
-func place(i: int) -> void:
-	var car := cars[i]
-	car.position = path_at(distances[i])
-	var forward := path_at(distances[i]+0.05)-car.position
-	car.rotation.y = atan2(-forward.x,-forward.z)
+func place(i:int) -> void:
+	var route:=routes[i]
+	var p:=point_on(route,distances[i])
+	p.y=world.Hills.height(p)
+	cars[i].position=p
+	var tangent:=(point_on(route,distances[i]+0.12)-point_on(route,distances[i]-0.12)).normalized()
+	cars[i].rotation=Vector3(0,atan2(-tangent.x,-tangent.z),0)
+	if route>=2:
+		cars[i].rotation.x=atan(world.Hills.grade(p,-cars[i].basis.z))
+
+func populate(dt:float,focus:Vector3,camera:Camera3D,truck:Node3D,bike:Node3D) -> void:
+	spawn_in-=dt
+	if spawn_in>0:
+		return
+	spawn_in=0.65
+	for i in cars.size():
+		var car:=cars[i]
+		var far:=car.position.distance_to(focus)
+		beams[i].visible=car.visible and beam_strength>0.04 and far<90.0
+		var arrived:=distances[i]>=trip_length(routes[i])
+		if car.visible and (far>235 or arrived and far>35 and not camera.is_position_in_frustum(car.position)):
+			car.hide()
+	for i in cars.size():
+		if cars[i].visible:
+			continue
+		cursor+=1
+		for attempt in 24:
+			var route:=(cursor+attempt)%4
+			var offset:=54.0+fposmod(cursor*17.0+attempt*13.0,77.0)
+			var d:=projected(route,focus)+offset*(1 if (attempt/4+cursor)%2 else -1)
+			if d<6 or d>trip_length(route)-12:
+				continue
+			var at:=point_on(route,d)
+			at.y=world.Hills.height(at)
+			if at.distance_to(focus)>157 or at.distance_to(truck.position)<16 or at.distance_to(bike.position)<9:
+				continue
+			if camera.is_position_in_frustum(at+Vector3.UP) or (at-focus).length()<41:
+				continue
+			var clear:=true
+			for other in cars:
+				if other.visible and other.position.distance_to(at)<24:
+					clear=false
+					break
+			if not clear:
+				continue
+			routes[i]=route
+			distances[i]=d
+			speeds[i]=7 if route>=2 else 10
+			place(i)
+			cars[i].show()
+			return
 
 func occupies(car: Node3D, at: Vector3, padding: float) -> bool:
 	var local := car.to_local(at)
@@ -202,7 +289,7 @@ func contact_at(at: Vector3, radius: float) -> Dictionary:
 
 func blocked(at: Vector3, radius: float) -> bool:
 	for car in cars:
-		if occupies(car,at,radius):
+		if car.visible and occupies(car,at,radius):
 			return true
 	return stranded.visible and occupies(stranded,at,radius)
 
@@ -214,16 +301,16 @@ func advance(dt: float, truck: Node3D, bike: Node3D, foot: Vector3, walking: boo
 			stranded.hide()
 			recently_repaired = false
 	for i in cars.size():
-		var target := 11.0 + i%3
-		var phase := fposmod(distances[i],STRAIGHT+TURN)
-		if phase > STRAIGHT-10:
-			target = 3.2
+		if not cars[i].visible:
+			continue
+		var route:=routes[i]
+		var target := (7.5 if route>=2 else 11.0)+i%3
 		for other in cars.size():
-			if other != i and fposmod(distances[other]-distances[i],LAP) < 12:
-				target = 0
-		# Sample the centre of the lane ahead, including the return bends.
+			if other!=i and cars[other].visible and routes[other]==route and distances[other]>distances[i] and distances[other]-distances[i]<12:
+				target=0
 		for offset in [2.4,4.0,6.0,8.0,10.0,12.0]:
-			var point := path_at(distances[i]+float(offset))
+			var point := point_on(route,distances[i]+float(offset))
+			point.y=cars[i].position.y
 			var pickup := truck.to_local(point)
 			var moped := bike.to_local(point)
 			if (absf(pickup.x)<2.06 and absf(pickup.z)<3.47) or (absf(moped.x)<1.50 and absf(moped.z)<2.0) or (walking and point.distance_to(foot)<1.55):
@@ -232,7 +319,12 @@ func advance(dt: float, truck: Node3D, bike: Node3D, foot: Vector3, walking: boo
 					speeds[i] = 0
 				break
 		speeds[i] = move_toward(speeds[i],target,dt*(12.0 if target==0 else 2.8))
-		distances[i] = fposmod(distances[i]+speeds[i]*dt,LAP)
+		distances[i]+=speeds[i]*dt
+		if distances[i]>=trip_length(route):
+			distances[i]=trip_length(route)
+			speeds[i]=0
+			place(i)
+			continue
 		place(i)
 		for wheel: Node3D in tyres[i]:
 			wheel.rotate_x(-speeds[i]*dt/float(cars[i].get_meta("wheel_radius",0.35)))

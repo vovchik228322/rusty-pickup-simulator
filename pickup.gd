@@ -149,7 +149,7 @@ func instruments(rpm: float, fuel: float, heat: float, gear: int) -> void:
 func sound(active: bool, rpm: float, throttle: float) -> void:
 	motor.update_motor(active, rpm, throttle)
 
-func drive(dt: float, throttle: float, turn: float, braking: bool, torque: float, grip: float, limit: float, brakes: float, moped: Node3D) -> float:
+func drive(dt: float, throttle: float, turn: float, braking: bool, torque: float, grip: float, limit: float, brakes: float, moped: Node3D, wetness:=0.0) -> float:
 	var previous_speed := speed
 	var previous_yaw := rotation.y
 	var asphalt := Hills.asphalt(position)
@@ -160,29 +160,22 @@ func drive(dt: float, throttle: float, turn: float, braking: bool, torque: float
 	bump_acceleration = profile.z*speed*speed/1.52
 	var field := Hills.field_weight(position)
 	var roughness := clampf(0.65*absf(profile.x)+0.75*absf(profile.y)+1.85*profile.z,0,1)*field
-	var travel := signf(throttle) if throttle != 0 else signf(speed)
-	var climb := maxf(0,profile.x*travel)*field
-	var loss := (1.0-0.45*grip)*roughness
 	steering = move_toward(steering, turn, dt * 4.5)
-	var resistance := (0.55 if asphalt else (1.1 if dirt else 2.15)) + loss*3.4
-	if braking:
-		speed = move_toward(speed, 0, dt * brakes)
-	elif throttle != 0 and signf(throttle) != signf(speed) and absf(speed) > 0.3:
-		speed = move_toward(speed, 0, dt * brakes * 0.8)
-	elif throttle != 0:
-		var target := (limit if throttle > 0 else -6.5) * (0.65 + 0.35 * terrain)
-		if field > 0 and throttle > 0:
-			# A rough section can force a downshift, while a smoother line permits an upshift.
-			var field_limit := 21.0/(1.0+2.4*loss+2.2*climb)
-			target = lerpf(target,minf(limit,field_limit),field)
-		elif throttle < 0:
-			target /= 1.0+loss+climb
-		var acceleration := torque*terrain*lerpf(0.28,1.0,suspension.contact)/(1.0+loss+2.5*climb)
-		speed = move_toward(speed,target,dt*(resistance if absf(speed)>absf(target) else acceleration))
+	var soft := 0.0 if asphalt else (0.32 if dirt else 1.0)
+	var deform := soft*(1.0-0.46*grip)*(1.0+0.74*wetness)
+	var rolling := 0.24+deform*(0.66+0.072*absf(speed))+roughness*(1.4+0.15*absf(speed))
+	var drag := speed*speed*(0.00155+deform*0.0033)/(1.0+payload)
+	var grade := 7.4*profile.x/sqrt(1+profile.x*profile.x)
+	var opposing := throttle!=0 and signf(throttle)!=signf(speed) and absf(speed)>0.3
+	if braking or opposing:
+		speed=move_toward(speed,0,dt*((brakes if braking else brakes*0.8)+rolling+drag))
 	else:
-		speed = move_toward(speed, 0, dt * resistance)
-	if not braking and absf(speed)>0.12:
-		speed -= 4.2*profile.x*dt*(1.0-field if throttle != 0 else 1.0)
+		# The gearbox can stop adding torque. Surface resistance acts even at full throttle.
+		var ceiling := limit if throttle>=0 else 6.5
+		var power_band := 1.0-smoothstep(ceiling*0.97,ceiling*1.04,absf(speed))
+		var traction := lerpf(1.0,0.72+0.27*grip,soft)*lerpf(0.28,1.0,suspension.contact)
+		var thrust := throttle*torque*power_band*traction/(1.0+payload)
+		speed=move_toward(speed+(thrust-grade)*dt,0,(rolling+drag)*dt)
 	rotation.y -= steering * clampf(speed / 5.5, -0.75, 1.0) * (1.48 - clampf(absf(speed) / 48, 0, 0.67)) * lerpf(terrain, 1.0, grip) * dt
 	forward = Vector3.FORWARD.rotated(Vector3.UP,rotation.y)
 	var right := Vector3(-forward.z,0,forward.x)
