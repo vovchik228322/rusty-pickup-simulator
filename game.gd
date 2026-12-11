@@ -151,6 +151,8 @@ func key(code: Key) -> void:
 		return
 	match code:
 		KEY_1: relay.toggle(self)
+		KEY_X:
+			if driving: hud.toast(truck.screen.toggle())
 		KEY_V:
 			follow.enabled=not follow.enabled
 			if not follow.enabled and (driving or riding):
@@ -205,7 +207,7 @@ func _physics_process(dt: float) -> void:
 	elif driving:
 		var throttle := float(down(KEY_W)) - float(down(KEY_S))
 		var turn := float(down(KEY_D)) - float(down(KEY_A))
-		drive_step(dt, throttle, turn, down(KEY_SPACE))
+		drive_step(dt, throttle, turn, down(KEY_SPACE),down(KEY_SHIFT))
 	else:
 		walk_step(dt)
 	if not driving:
@@ -221,6 +223,7 @@ func _physics_process(dt: float) -> void:
 	clock = fposmod(clock + dt / 1080.0, 1)
 	story.advance(dt)
 	weather.advance(dt)
+	truck.screen.advance(dt,0.0 if weather.under_roof(truck.position) else weather.air.y,truck.speed)
 	world.update_daylight(clock,weather.air.x,weather.air.z)
 	update_camera(dt)
 	relay.advance(self,dt)
@@ -258,7 +261,7 @@ func can_walk(at: Vector3) -> bool:
 	var bike := moped.to_local(at)
 	return (absf(local.x) > 1.05 or absf(local.z) > 2.48) and (absf(bike.x) > 0.46 or absf(bike.z) > 1.09)
 
-func drive_step(dt: float, throttle: float, turn: float, handbrake: bool) -> void:
+func drive_step(dt: float, throttle: float, turn: float, handbrake: bool, service_brake:=false) -> void:
 	if not manual:
 		gear = clampi(1 + int(absf(truck.speed) / 8.0), 1, 4)
 	var torque := 3.9 * (1.0 + 0.35 * int(installed[0]) + 0.55 * int(installed[4]) + 0.20 * int(installed[7]))
@@ -266,7 +269,7 @@ func drive_step(dt: float, throttle: float, turn: float, handbrake: bool) -> voi
 	var limit := minf(29.5 + 2.5 * int(installed[0]) + 5.0 * int(installed[4]), gear * 8.5)
 	var grip := 0.68 if installed[1] else 0.14
 	var brakes := 12.0 * (1.55 if installed[2] else 1.0)
-	var collision_speed := truck.drive(dt, throttle if ignition else 0.0, turn, handbrake, torque, grip, limit, brakes, moped,weather.wetness)
+	var collision_speed := truck.drive(dt, throttle, turn, handbrake, torque if ignition else 0.0, grip, limit, brakes, moped,weather.wetness,service_brake,ignition)
 	if collision_speed > 2.0:
 		var damage := minf(0.85,0.00095*pow(collision_speed-2.0,2))
 		wear = minf(1,wear+damage)
@@ -301,6 +304,7 @@ func tick_engine(dt: float) -> void:
 	else:
 		heat = move_toward(heat, 20, dt * 0.6)
 	if not driving:
+		truck.brake_material.emission_enabled=false
 		truck.sound(ignition, 750, 0)
 	truck.instruments(rpm if ignition else 0.0, fuel, heat, gear)
 
@@ -322,7 +326,7 @@ func seat() -> void:
 		dismount_moped()
 		return
 	if driving:
-		if absf(truck.speed) > 0.9:
+		if truck.ground_speed() > 0.9:
 			hud.toast("Остановите пикап, чтобы выйти")
 			return
 		for candidate in [Vector3(-1.64, 0, 0), Vector3(1.64, 0, 0), Vector3(0, 0, 3.05)]:
@@ -330,6 +334,8 @@ func seat() -> void:
 			exit_point.y = World.Hills.height(exit_point)
 			if can_walk(exit_point):
 				hunter.position = exit_point
+				truck.speed=0
+				truck.dynamics.reset()
 				driving = false
 				yaw = truck.rotation.y + PI / 2
 				pitch = 0
@@ -356,7 +362,7 @@ func enter_truck() -> void:
 	truck.door.rotation.y = 0
 	yaw = 0
 	pitch = -0.065
-	hud.toast("I зажигание • WASD вождение • Space ручник")
+	hud.toast("I • зажигание   Shift • тормоз   Space • ручник   X • дворники")
 
 func dismount_moped() -> void:
 	if absf(moped.speed) > 0.9:
@@ -768,7 +774,7 @@ func deliver() -> bool:
 		if driving or riding or hunter.position.distance_to(destination()) >= interaction_radius():
 			hud.toast("Выйдите из транспорта и подойдите к документам")
 			return false
-	elif truck.position.distance_to(step[0]) > 8 or absf(truck.speed) > 1.0:
+	elif truck.position.distance_to(step[0]) > 8 or truck.ground_speed() > 1.0:
 		hud.toast("Остановите пикап у метки")
 		return false
 	if step.size()>4 and not operate_fixture(step[4]):
@@ -865,7 +871,7 @@ func update_hud() -> void:
 		area = "СОСНОВЫЙ ГРЕБЕНЬ"
 	var surface := "асфальт" if World.Hills.asphalt(position_on_map) else ("грунтовка" if World.Hills.dirt_lane(position_on_map) else "грунт")
 	hud.location.text = area+"   /   "+weather.NAMES[weather.target]
-	hud.details.text = "$%d  /  %s" % [money, "%d км/ч   •   %s" % [int(absf(truck.speed) * 3.6), surface] if driving else "Пешком"]
+	hud.details.text = "$%d  /  %s" % [money, "%d км/ч   •   %s" % [int(truck.ground_speed() * 3.6), surface] if driving else "Пешком"]
 	if riding:
 		hud.details.text = "$%d  /  Мопед • %s%d км/ч" % [money, "Задний ход • " if moped.speed < -0.05 else "", roundi(absf(moped.speed) * 3.6)]
 		hud.objective.text = "S • тормоз / назад   /   Space • стоп   /   F • слезть"
@@ -888,7 +894,7 @@ func update_hud() -> void:
 	if target == "moped":
 		hud.prompt.text = "F   Сесть на мопед"
 	if driving and job >= 0 and truck.position.distance_to(destination()) < 8:
-		hud.prompt.text = ("F   Выйти к метке" if current_step()[2] else "E   " + str(current_step()[1])) if absf(truck.speed) <= 1 else "Space   Остановиться у метки"
+		hud.prompt.text = ("F   Выйти к метке" if current_step()[2] else "E   " + str(current_step()[1])) if truck.ground_speed() <= 1 else "Shift   Остановиться у метки"
 	if kind() == "rally" and driving and truck.position.distance_to(destination()) < 50:
 		hud.prompt.text = "Пройдите между флагами по ходу маршрута"
 	if kind() == "rescue" and stage == 1 and not driving and not riding and hunter.position.distance_to(destination()) < 2.1:
@@ -967,7 +973,7 @@ func menu(which: String) -> void:
 			var channel := AudioServer.get_bus_index("Master")
 			hud.button("Звук • " + ("выключен" if AudioServer.is_bus_mute(channel) else "включён"), func(): AudioServer.set_bus_mute(channel, not AudioServer.is_bus_mute(channel)); menu("settings"))
 			hud.button("Дальность видимости • %d м" % int(camera.far), func(): camera.far = 750 if camera.far > 1000 else 2700; menu("settings"))
-			hud.paragraph("WASD — движение · Мышь — обзор · V — вид от первого или третьего лица · Shift — бег · Ctrl — присесть · Space — прыжок или ручник\nE / ЛКМ — действие · Q — положить предмет на землю · ПКМ — ослабить крепление · F — кабина · I — зажигание\nK — зачистить панель в гараже · L — фары · H — сигнал · Z / R — передачи · G — гайд по сборке · J — журнал · Tab — инвентарь · M — карта")
+			hud.paragraph("WASD — движение · Мышь — обзор · V — вид от первого или третьего лица · Shift — бег · Ctrl — присесть · Space — прыжок или ручник · Shift за рулём — тормоз · X — дворники\nE / ЛКМ — действие · Q — положить предмет на землю · ПКМ — ослабить крепление · F — кабина · I — зажигание\nK — зачистить панель в гараже · L — фары · H — сигнал · Z / R — передачи · G — гайд по сборке · J — журнал · Tab — инвентарь · M — карта")
 			hud.button("Назад", func(): menu("pause" if session else "main"))
 		"depot","post","water":
 			if which=="depot" and relay.stage in [0,4]:
@@ -1232,6 +1238,7 @@ func new_game() -> void:
 	guide.started=false
 	guide.hints=true
 	guide.refresh_in=0
+	truck.screen.restore({})
 	story.restore({})
 	relay.restore({})
 	weather.restore({})
@@ -1294,7 +1301,7 @@ func save_game() -> void:
 	if not session:
 		return
 	var data := {
-		"version": 9, "relay":relay.snapshot(), "assembly_hints":guide.hints, "first_start":guide.started, "ferry_story":{"chapter":story.chapter,"ending":story.ending}, "weather":weather.snapshot(), "third_person":follow.enabled, "basket": world.store.basket, "body_tilt": [truck.rotation.x,truck.rotation.z] if truck.suspension.last.distance_to(truck.position)<0.1 else [], "district": world.sites.state.snapshot(), "glass_condition": glass_condition, "traffic_trips":world.traffic.trip_snapshot(), "traffic": world.traffic.distances, "traffic_speeds": world.traffic.speeds, "rust": truck.rust, "stage": stage, "job_seconds": job_seconds, "beers": life.beers, "cigarettes": life.cigarettes, "bladder": life.bladder, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
+		"version": 9, "windscreen":truck.screen.snapshot(), "relay":relay.snapshot(), "assembly_hints":guide.hints, "first_start":guide.started, "ferry_story":{"chapter":story.chapter,"ending":story.ending}, "weather":weather.snapshot(), "third_person":follow.enabled, "basket": world.store.basket, "body_tilt": [truck.rotation.x,truck.rotation.z] if truck.suspension.last.distance_to(truck.position)<0.1 else [], "district": world.sites.state.snapshot(), "glass_condition": glass_condition, "traffic_trips":world.traffic.trip_snapshot(), "traffic": world.traffic.distances, "traffic_speeds": world.traffic.speeds, "rust": truck.rust, "stage": stage, "job_seconds": job_seconds, "beers": life.beers, "cigarettes": life.cigarettes, "bladder": life.bladder, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
 		"job": job, "completed": completed, "owned": owned, "installed": installed,
 		"paired": shop.paired, "inserted": shop.inserted, "bolts": shop.bolts, "reservoirs": shop.reservoirs, "canisters": shop.canisters, "held": shop.held,
 		"items": shop.loose_items().map(func(item): return pack(item.position)),
@@ -1396,6 +1403,7 @@ func load_game() -> bool:
 	riding = not driving and data.get("riding", false)
 	manual = data.get("manual", false)
 	clock = fposmod(float(data.get("clock", 0.19)), 1.0)
+	truck.screen.restore(data.get("windscreen",{}))
 	story.restore(data.get("ferry_story",{}))
 	relay.restore(data.get("relay",{}))
 	weather.restore(data.get("weather",{}))

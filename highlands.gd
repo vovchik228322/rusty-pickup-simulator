@@ -36,6 +36,9 @@ static func rect_distance(x: float, z: float, rect: Rect2) -> float:
 static func asphalt(at: Vector3) -> bool:
 	return absf(at.x) <= 5 and at.z >= -602 and at.z <= 518
 
+static func concrete_pad(at:Vector3) -> bool:
+	return (absf(at.x-19)<6.5 and absf(at.z-10)<7.0) or (absf(at.x-15)<10.5 and absf(at.z+192)<10.5)
+
 static func dirt_lane(at: Vector3) -> bool:
 	return at.x >= 0 and at.x <= 299 and absf(at.z-ROAD_Z) <= 3.5
 

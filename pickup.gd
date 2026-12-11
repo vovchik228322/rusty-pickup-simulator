@@ -6,6 +6,8 @@ const PAINT := Color("#974e35")
 const DARK := Color("#272c2a")
 const STEEL := Color("#9b9c8b")
 
+var screen:=preload("res://windscreen.gd").new()
+var dynamics:=preload("res://tyre_dynamics.gd").new()
 var suspension := preload("res://suspension.gd").new()
 var payload := 0.0
 var bump_acceleration := 0.0
@@ -20,7 +22,8 @@ var wheels: Array[Node3D] = []
 var front_wheels: Array[Node3D] = []
 var dash: Label3D
 var headlights: Array[SpotLight3D] = []
-var brake_lights: Array[MeshInstance3D] = []
+var brake_lenses: MeshInstance3D
+var brake_material:=StandardMaterial3D.new()
 const PANELS := {"Body": "Кузов", "Hood": "Капот", "DriverDoor": "Дверь", "Tailgate": "Задний борт"}
 var rust := {}
 var paint_surfaces: Dictionary = {}
@@ -45,9 +48,16 @@ func build(map) -> void:
 	steering_wheel = model.get_node("Steering")
 	speed_hand = model.get_node("SpeedHand")
 	tach_hand = model.get_node("TachHand")
-	brake_lights.append(model.get_node("StopLenses"))
+	brake_lenses=model.get_node("StopLenses")
+	brake_material.albedo_color=Color("#972d24")
+	brake_material.emission=Color("#ff3920")
+	brake_material.emission_energy_multiplier=1.6
+	brake_lenses.material_override=brake_material
+	model.get_node("ParkedWipers").hide()
+	add_child(screen)
+	screen.build(world)
 	for child in model.get_children():
-		if child is MeshInstance3D:
+		if child is MeshInstance3D and child.visible:
 			child.create_trimesh_collision()
 			var first_face := 0
 			for surface in child.mesh.get_surface_count():
@@ -115,6 +125,7 @@ func build_engine_bay() -> void:
 
 func reset_suspension() -> void:
 	suspension.reset()
+	dynamics.reset()
 	last_contact_normal=Vector3.ZERO
 	crash_sound.stop()
 
@@ -140,21 +151,25 @@ func sand(panel: MeshInstance3D) -> int:
 	enamel.set_shader_parameter("rust_remaining", remaining / 100.0)
 	return remaining
 
+func ground_speed() -> float:
+	return Vector2(speed,dynamics.sideways).length()
+
 func instruments(rpm: float, fuel: float, heat: float, gear: int) -> void:
-	speed_hand.rotation.z = deg_to_rad(126 - 252 * clampf(absf(speed) * 3.6 / 120.0, 0, 1))
+	speed_hand.rotation.z = deg_to_rad(126 - 252 * clampf(ground_speed() * 3.6 / 120.0, 0, 1))
 	tach_hand.rotation.z = deg_to_rad(126 - 252 * clampf(rpm / 6000.0, 0, 1))
 	steering_wheel.rotation.z = -steering * 1.55
-	dash.text = "%02d л   %d °C   %s" % [int(fuel), int(heat), str(gear) if rpm > 0 else "—"]
+	dash.text = "%02d л   %d °C   %s" % [int(fuel), int(heat), ("R" if speed < -0.3 else str(gear)) if rpm > 0 else "—"]
 
 func sound(active: bool, rpm: float, throttle: float) -> void:
 	motor.update_motor(active, rpm, throttle)
 
-func drive(dt: float, throttle: float, turn: float, braking: bool, torque: float, grip: float, limit: float, brakes: float, moped: Node3D, wetness:=0.0) -> float:
+func drive(dt: float, throttle: float, turn: float, braking: bool, torque: float, grip: float, limit: float, brakes: float, moped: Node3D, wetness:=0.0, service_brake:=false, engine_on:=false) -> float:
 	var previous_speed := speed
 	var previous_yaw := rotation.y
-	var asphalt := Hills.asphalt(position)
+	if suspension.last.distance_to(position)>4:
+		reset_suspension()
+	var asphalt := Hills.asphalt(position) or Hills.concrete_pad(position)
 	var dirt := Hills.dirt_lane(position)
-	var terrain := 1.0 if asphalt else (0.8 if dirt else 0.53)
 	var forward := Vector3.FORWARD.rotated(Vector3.UP,rotation.y)
 	var profile := Hills.wheel_profile(position,forward,1.52)
 	bump_acceleration = profile.z*speed*speed/1.52
@@ -165,22 +180,13 @@ func drive(dt: float, throttle: float, turn: float, braking: bool, torque: float
 	var deform := soft*(1.0-0.46*grip)*(1.0+0.74*wetness)
 	var rolling := 0.24+deform*(0.66+0.072*absf(speed))+roughness*(1.4+0.15*absf(speed))
 	var drag := speed*speed*(0.00155+deform*0.0033)/(1.0+payload)
-	var grade := 7.4*profile.x/sqrt(1+profile.x*profile.x)
-	var opposing := throttle!=0 and signf(throttle)!=signf(speed) and absf(speed)>0.3
-	if braking or opposing:
-		speed=move_toward(speed,0,dt*((brakes if braking else brakes*0.8)+rolling+drag))
-	else:
-		# The gearbox can stop adding torque. Surface resistance acts even at full throttle.
-		var ceiling := limit if throttle>=0 else 6.5
-		var power_band := 1.0-smoothstep(ceiling*0.97,ceiling*1.04,absf(speed))
-		var traction := lerpf(1.0,0.72+0.27*grip,soft)*lerpf(0.28,1.0,suspension.contact)
-		var thrust := throttle*torque*power_band*traction/(1.0+payload)
-		speed=move_toward(speed+(thrust-grade)*dt,0,(rolling+drag)*dt)
-	rotation.y -= steering * clampf(speed / 5.5, -0.75, 1.0) * (1.48 - clampf(absf(speed) / 48, 0, 0.67)) * lerpf(terrain, 1.0, grip) * dt
-	forward = Vector3.FORWARD.rotated(Vector3.UP,rotation.y)
-	var right := Vector3(-forward.z,0,forward.x)
-	var slip := clampf(profile.y,-1,1)*field*(1.0-grip)*minf(absf(speed)*0.20,2.0)
-	var next := position + (forward*speed/sqrt(1+profile.x*profile.x) - right*slip)*dt
+	var opposing:=throttle!=0 and signf(throttle)!=signf(speed) and absf(speed)>0.3
+	var pedal:=service_brake or opposing
+	speed=dynamics.step(self,dt,throttle,pedal,braking,torque,grip,limit,brakes,wetness,profile,rolling*suspension.contact+drag,engine_on)
+	rotation.y-=dynamics.yaw_rate*dt
+	forward=Vector3.FORWARD.rotated(Vector3.UP,rotation.y)
+	var right:=Vector3(-forward.z,0,forward.x)
+	var next:=position+(forward*speed/sqrt(1+profile.x*profile.x)+right*dynamics.sideways)*dt
 	next.y = Hills.height(next)
 	var horizontal := (next-position).slide(Vector3.UP)
 	var velocity := horizontal/dt
@@ -213,21 +219,25 @@ func drive(dt: float, throttle: float, turn: float, braking: bool, torque: float
 		position+=tangent*dt
 		odometer+=tangent.length()*dt
 		var rebound := minf(severity*0.09,1.4) if severity>3.0 else 0.0
-		speed=(tangent+hit_normal*rebound).dot(forward)
+		var after_hit:=tangent+hit_normal*rebound
+		var heading_after:=Vector3.FORWARD.rotated(Vector3.UP,previous_yaw)
+		speed=after_hit.dot(heading_after)
+		dynamics.sideways=after_hit.dot(Vector3(-heading_after.z,0,heading_after.x))
+		dynamics.yaw_rate*=0.38
 	else:
 		odometer += horizontal.length()
 		position.x = next.x
 		position.z = next.z
 	var acceleration := clampf((speed-previous_speed)/dt,-24,14)
-	var lateral := speed*wrapf(rotation.y-previous_yaw,-PI,PI)/dt
+	var lateral := -dynamics.lateral_acceleration
 	suspension.advance(self,dt,acceleration,lateral,payload)
 	bump_acceleration = maxf(bump_acceleration,maxf(0,suspension.vertical_acceleration-5.0))
 	for hub in front_wheels:
-		hub.rotation.y = -steering * 0.47
-	for tire in wheels:
-		tire.rotate_x(-speed * dt / 0.43)
-	for lamp in brake_lights:
-		lamp.material_override = world.material(Color("#ff6046") if braking else Color("#782d27"))
+		hub.rotation.y = -dynamics.wheel_angle
+	for i in wheels.size():
+		if i<2 or not dynamics.rear_locked:
+			wheels[i].rotate_x(-speed * dt / 0.43)
+	brake_material.emission_enabled=pedal
 	var impact_speed := severity if last_contact_normal.dot(hit_normal)<0.7 else 0.0
 	last_contact_normal = hit_normal
 	if impact_speed>1.0:

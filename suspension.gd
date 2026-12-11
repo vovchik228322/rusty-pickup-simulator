@@ -18,6 +18,8 @@ var velocity := 0.0
 var pitch_rate := 0.0
 var roll_rate := 0.0
 var contact := 1.0
+# Front left, front right, rear left, rear right, in hub registration order.
+var wheel_contact:=PackedFloat32Array([1,1,1,1])
 var last := Vector3.INF
 
 func make_coil() -> Mesh:
@@ -67,6 +69,7 @@ func reset() -> void:
 	roll_rate = 0
 	contact = 1
 	for i in hubs.size():
+		wheel_contact[i]=1
 		hubs[i].position = anchors[i]
 		travel[i] = 0
 		coils[i].position.y=anchors[i].y
@@ -95,13 +98,14 @@ func advance(body: Node3D, dt: float, acceleration: float, lateral: float, paylo
 		if compression > -DROOP:
 			support = maxf(0,GRAVITY+RATE*(1.22 if heavy_duty else 1.0)*compression+(13.2 if heavy_duty else 8.8)*(road_speed-wheel_speed)+maxf(0,compression-BUMP)*280.0)
 			grounded += int(support>0.1)
-		var load := 1.0+(payload if a.z>0 else 0.0)
+		wheel_contact[i]=1.0 if support>0.1 else 0.0
+		var load := 1.0+(2.0*payload if a.z>0 else 0.0)
 		var force := support-GRAVITY*load
 		lift += force
 		pitch_moment -= a.z*force
 		roll_moment += a.x*force
 	contact = grounded*0.25
-	vertical_acceleration = lift/(4+2*payload)
+	vertical_acceleration = lift/(4+4*payload)
 	velocity += vertical_acceleration*dt
 	pitch_rate += (pitch_moment/11.0+acceleration*0.17)*dt
 	roll_rate += (roll_moment/3.7-lateral*0.37)*dt

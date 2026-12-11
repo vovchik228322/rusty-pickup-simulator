@@ -25,8 +25,83 @@ func use(game: Node3D, at: Vector3) -> void:
 
 func drive_for(game: Node3D, seconds: float, throttle: float, turn := 0.0, brake := false) -> void:
 	for i in roundi(seconds / STEP):
-		game.drive_step(STEP, throttle, turn, brake)
+		game.drive_step(STEP, throttle, turn, false, brake)
 		game.tick_engine(STEP)
+
+func set_up_road_test(game:Game, load_fraction:float, initial_speed:float) -> void:
+	var truck:=game.truck
+	truck.position=Vector3(0,0,360)
+	truck.rotation=Vector3.ZERO
+	truck.reset_suspension()
+	truck.steering=0
+	truck.payload=load_fraction
+	truck.speed=initial_speed
+
+func stopping_distance(game:Game, wet:float, load_fraction:float, handbrake:bool) -> float:
+	set_up_road_test(game,load_fraction,20)
+	for i in 600:
+		game.truck.drive(STEP,0,0,handbrake,0,0.14,29.5,12,game.moped,wet,not handbrake,false)
+		if game.truck.ground_speed()<0.02:
+			return 360-game.truck.position.z
+	check(false,"Pickup failed to stop within ten seconds")
+	return INF
+
+func test_wet_handling(game:Game) -> void:
+	game.new_game()
+	var dry:=stopping_distance(game,0,0,false)
+	var wet:=stopping_distance(game,1,0,false)
+	var loaded:=stopping_distance(game,0,0.32,false)
+	var hand:=stopping_distance(game,0,0,true)
+	print("72 km/h braking distance (m), dry %.2f / wet %.2f / loaded dry %.2f / handbrake %.2f" % [dry,wet,loaded,hand])
+	check(dry>18 and dry<27 and wet>dry*1.3,"Dry and wet tyre adhesion at 72 km/h")
+	check(loaded>dry*1.06 and hand>dry*1.5,"Payload and rear-only handbrake should extend the stopping distance")
+	var yaw:Array[float]=[]
+	for rain in [0.0,1.0]:
+		set_up_road_test(game,0,17)
+		for i in 32:
+			game.truck.drive(STEP,0,1,false,0,0.14,29.5,12,game.moped,rain)
+		yaw.append(-game.truck.rotation.y)
+		check(game.truck.dynamics.scrub>0.08 and absf(game.truck.dynamics.sideways)>0.1,"Loss of lateral grip during hard steering")
+	check(yaw[0]>yaw[1]*1.12 and yaw[1]>0,"Wet steering response at equal entry speed")
+	set_up_road_test(game,0,-2.5)
+	for i in 24:
+		game.truck.drive(STEP,0,1,false,0,0.14,29.5,12,game.moped)
+	check(game.truck.rotation.y>0.05,"Reverse steering should reverse yaw")
+	# On the dirt climb a stopped truck holds on the brake and rolls back on release.
+	game.truck.position=Vector3(52,0,-347)
+	game.truck.position.y=World.Hills.height(game.truck.position)
+	var grade:=World.Hills.wheel_profile(game.truck.position,Vector3.RIGHT,1.52).x
+	game.truck.rotation=Vector3(atan(grade),-PI/2,0)
+	game.truck.reset_suspension()
+	game.truck.speed=0
+	game.truck.steering=0
+	for i in 60:
+		game.truck.drive(STEP,0,0,false,0,0.14,29.5,12,game.moped,0,true)
+	check(absf(game.truck.position.x-52)<0.02 and game.truck.brake_material.emission_enabled,"Foot brake failed to hold on the incline with ignition off")
+	for i in 60:
+		game.truck.drive(STEP,0,0,false,0,0.14,29.5,12,game.moped)
+	check(game.truck.speed < -0.5 and not game.truck.brake_material.emission_enabled,"Pickup failed to roll back after brake release")
+	var screen:=game.truck.screen
+	screen.restore({})
+	check(game.weather.under_roof(World.GARAGE) and not game.weather.under_roof(game.truck.position),"Roof coverage at garage and on open road")
+	for i in 300: screen.advance(STEP,1,0)
+	check(screen.water>0.95 and screen.lanes[24]>0.95,"Rain did not accumulate on parked glass")
+	game.driving=true
+	game.key(KEY_X)
+	for i in 38: screen.advance(STEP,1,0)
+	check(screen.mode==1 and screen.moving and screen.lanes[24]<0.16 and screen.water>0.95,"Wiper failed to clear the swept area")
+	game.save_game()
+	screen.restore({})
+	check(game.load_game() and screen.mode==1 and screen.moving and screen.lanes[24]<0.16,"Lost wet windshield or moving wiper on load")
+	for i in 60: screen.advance(STEP,1,0)
+	check(not screen.moving and screen.delay>0,"Intermittent wiper failed to pause")
+	game.key(KEY_X)
+	screen.advance(STEP,0,0)
+	game.key(KEY_X)
+	for i in 90: screen.advance(STEP,0,0)
+	check(screen.mode==0 and not screen.moving and is_zero_approx(screen.phase),"Blades did not park after switching off")
+	for i in 120: screen.advance(STEP,0,12)
+	check(screen.water<0.96 and not screen.moving,"Glass failed to dry with wipers off")
 
 func test_update(game: Game) -> void:
 	game.hud.hide_menu()
@@ -1012,6 +1087,7 @@ func run() -> void:
 	DirAccess.remove_absolute(music_path)
 	test_drivetrain_and_store(game)
 	test_local_traffic_and_ground(game)
+	test_wet_handling(game)
 	await test_relay_job(game)
 	test_first_start_guide(game)
 	await test_weather_camera_story(game)

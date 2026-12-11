@@ -80,6 +80,12 @@ func advance(dt: float) -> void:
 	elapsed=fposmod(elapsed+dt,4096.0)
 	update_in-=dt
 
+func under_roof(at:Vector3) -> bool:
+	for roof in roofs:
+		if absf(at.x-roof.x)<roof.z and absf(at.z-roof.y)<roof.w:
+			return true
+	return false
+
 func render_weather(game) -> void:
 	var focus: Vector3=game.camera.position
 	drops.position=focus
@@ -101,11 +107,7 @@ func render_weather(game) -> void:
 	world.lake_material.set_shader_parameter("storm",air.y)
 	rain_mat.set_shader_parameter("daylight",world.last_light)
 	var listener: Vector3=game.moped.position if game.riding else game.hunter.position
-	var sheltered: bool=game.driving
-	for roof in roofs:
-		if absf(listener.x-roof.x)<roof.z and absf(listener.z-roof.y)<roof.w:
-			sheltered=true
-			break
+	var sheltered:bool=game.driving or under_roof(listener)
 	patter.volume_db=linear_to_db(maxf(0.001,air.y*(0.17 if sheltered else 0.52)))
 	if drops.visible and not patter.playing:
 		patter.play()
