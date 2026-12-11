@@ -15,6 +15,7 @@ void fragment() {
 	float track=1.0-smoothstep(0.27,0.64,abs(abs(local.y-0.18*sin(local.x*0.30))-0.88)+0.10*clumps);
 	vec3 stones=texture(gravel,uv).rgb;
 	ALBEDO=stones*mix(vec3(0.85,0.80,0.72),vec3(0.58,0.57,0.52),track);
+	ALBEDO=mix(ALBEDO,vec3(0.64,0.72,0.75),(1.0-track)*(0.45+0.48*clumps));
 	NORMAL_MAP=texture(grain,uv).rgb;
 	NORMAL_MAP_DEPTH=0.48;
 	ROUGHNESS=0.91-track*0.10;

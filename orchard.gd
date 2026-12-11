@@ -1,6 +1,6 @@
 extends RefCounted
 
-# A single mesh for the branches and leaves of each variety. Foliage instances share it.
+# Winter trees share one branch mesh per variety.
 static func branch(mesh: SurfaceTool, start: Vector3, end: Vector3, width: float) -> void:
 	var axis:=(end-start).normalized()
 	var side:=axis.cross(Vector3.FORWARD).normalized()
@@ -38,18 +38,10 @@ static func tree(seed_value:int) -> ArrayMesh:
 		for sprig in 4:
 			var cluster:=tip+Vector3(twigs.randf_range(-0.95,0.95),twigs.randf_range(-0.18,0.86),twigs.randf_range(-0.95,0.95))
 			branch(mesh,tip,cluster,0.026)
-			for j in 52:
-				var tilt:=twigs.randf_range(0,TAU)
-				var offset:=Vector3(twigs.randf_range(-1,1),twigs.randf_range(-0.62,0.64),twigs.randf_range(-1,1))
-				var p:=cluster+offset
-				var along:=Vector3(cos(tilt),twigs.randf_range(-0.78,0.31),sin(tilt))*twigs.randf_range(0.19,0.35)
-				var crosswise:=Vector3(-sin(tilt),0,cos(tilt))*0.105
-				var shade:=clampf(0.36+0.20*offset.y+0.07*side.x+twigs.randf_range(-0.3,0.4),0,1)
-				var color:=Color("#355037").lerp(Color("#9aa759"),shade)
-				for v:Vector3 in [-along,crosswise,along,-along,along,-crosswise]:
-					mesh.set_normal((Vector3.UP+offset*0.5).normalized())
-					mesh.set_color(color)
-					mesh.add_vertex(p+v)
+			var spread:=Vector3(-side.z,0,side.x)
+			for fork in [-1,1]:
+				var bud:Vector3=cluster+spread*fork*twigs.randf_range(0.18,0.5)+Vector3.UP*twigs.randf_range(0.34,0.69)
+				branch(mesh,cluster,bud,0.014)
 	return mesh.commit()
 
 static func plant(world) -> void:

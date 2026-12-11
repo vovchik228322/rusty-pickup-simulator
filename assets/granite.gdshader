@@ -21,7 +21,7 @@ void fragment() {
 	float stain=texture(stone,at.xz*0.092+vec2(0.64,0.27)).g;
 	float cover=smoothstep(0.98,1.26,n.y+stain*0.80);
 	vec3 lichen=texture(moss,at.xz*1.6).rgb*vec3(0.69,0.68,0.59);
-	ALBEDO=mix(grain*(0.68+0.29*stain),lichen,cover*0.61);
+	ALBEDO=mix(grain*(0.68+0.29*stain),mix(lichen,vec3(0.74,0.82,0.86),0.94),cover*0.91);
 	NORMAL=normalize((VIEW_MATRIX*vec4(normalize(n+0.37*(bump-n*dot(n,bump))),0)).xyz);
 	ROUGHNESS=mix(0.78,0.95,cover);
 	SPECULAR=0.28;

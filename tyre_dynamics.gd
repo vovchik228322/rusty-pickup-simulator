@@ -23,11 +23,14 @@ func reset() -> void:
 	rear_locked=false
 
 func coefficient(p:Vector3, wet:float, tyre:float) -> float:
-	if Hills.asphalt(p) or Hills.concrete_pad(p):
-		return lerpf(0.94,0.57,wet)
+	if Hills.asphalt(p):
+		var shoulder:=smoothstep(3.92,5.0,absf(p.x))
+		return lerpf(lerpf(0.98,0.70,wet),lerpf(0.66,0.50,wet)+tyre*0.10,shoulder)
+	if Hills.concrete_pad(p):
+		return lerpf(0.98,0.70,wet)
 	if Hills.dirt_lane(p):
-		return lerpf(0.72,0.46,wet)+tyre*0.095
-	return lerpf(0.60,0.31,wet)+tyre*0.17
+		return lerpf(0.76,0.54,wet)+tyre*0.095
+	return lerpf(0.67,0.44,wet)+tyre*0.17
 
 func axle_limit(center:Vector3, offset:Vector3, wet:float, tyre:float, normal:float, hits:PackedFloat32Array, first:int) -> float:
 	var left:=coefficient(center-offset,wet,tyre)*hits[first]
@@ -50,6 +53,19 @@ func step(body, dt:float, throttle:float, pedal:bool, handbrake:bool, torque:flo
 	var load_front:=clampf(front_share-0.64*acceleration/(GRAVITY*WHEELBASE),0.16,0.84)
 	var front:=axle_limit(body.position+forward*1.52,half_track,wet,tyres,normal*load_front,body.suspension.wheel_contact,0)
 	var rear:=axle_limit(body.position-forward*1.52,half_track,wet,tyres,normal*(1-load_front),body.suspension.wheel_contact,2)
+	# Keyboard input spans the parking lock at low speed. On the highway,
+	# scale it by achievable cornering acceleration, with allowance for tyre slip.
+	var road_lock:=minf(0.53,atan(WHEELBASE*7.7/maxf(u*u,1.0))+0.031)
+	wheel_angle=body.steering*road_lock
+	var denom:=maxf(absf(u),3.6)
+	var slip_front:=(u*tan(wheel_angle)-sideways-lf*yaw_rate)/denom
+	var slip_rear:=(-sideways+lr*yaw_rate)/denom
+	var front_request:=slip_front*108.0*front_share
+	var rear_request:=slip_rear*148.0*(1.0-front_share)
+	# Resolve combined slip before applying drive torque. The rear tyre retains
+	# its cornering force as the driver rolls onto the throttle during a turn.
+	var front_braking:=corner_force(front,front,minf(absf(front_request),front*0.78))
+	var rear_braking:=corner_force(rear,rear,minf(absf(rear_request),rear*0.90))
 	var grade:=GRAVITY*profile.x/sqrt(1+profile.x*profile.x)
 	var fx_front:=0.0
 	var fx_rear:=0.0
@@ -58,8 +74,8 @@ func step(body, dt:float, throttle:float, pedal:bool, handbrake:bool, torque:flo
 	if pedal or handbrake:
 		# Brake torque is fixed by the hardware. Available tyre force varies with axle load.
 		var capacity:=0.84*brakes/mass
-		fx_front=minf(front,0.67*capacity) if pedal else 0.0
-		fx_rear=minf(rear,capacity*(0.62 if handbrake else 0.33))
+		fx_front=minf(front_braking,0.67*capacity) if pedal else 0.0
+		fx_rear=minf(rear,capacity*0.62) if handbrake else minf(rear_braking,capacity*0.33)
 		rear_locked=handbrake and fx_rear>=rear
 		out=move_toward(out,0.0,(fx_front+fx_rear+resistance)*dt)
 	else:
@@ -67,15 +83,11 @@ func step(body, dt:float, throttle:float, pedal:bool, handbrake:bool, torque:flo
 		var engine_force:=throttle*torque*(1.0-smoothstep(ceiling*0.97,ceiling*1.04,absf(u)))/mass
 		if engine_on and is_zero_approx(throttle):
 			engine_force=-signf(u)*smoothstep(1.8,5.0,absf(u))*minf(1.05,1.1*absf(u)/maxf(ceiling,1.0))/mass
-		fx_rear=clampf(engine_force,-rear,rear)
+		fx_rear=clampf(engine_force,-rear_braking,rear_braking)
 		out=move_toward(out+fx_rear*dt,0.0,resistance*dt)
 	acceleration=move_toward(acceleration,(out-u)/dt,48*dt)
-	wheel_angle=body.steering*lerpf(0.51,0.17,smoothstep(4,27,absf(u)))
-	var denom:=maxf(absf(u),2.5)
-	var slip_front:=(u*tan(wheel_angle)-sideways-lf*yaw_rate)/denom
-	var slip_rear:=(-sideways+lr*yaw_rate)/denom
-	var fy_front:=corner_force(slip_front*54.0*front_share,front,fx_front)
-	var fy_rear:=corner_force(slip_rear*60.0*(1-front_share),rear,fx_rear)
+	var fy_front:=corner_force(front_request,front,fx_front)
+	var fy_rear:=corner_force(rear_request,rear,fx_rear)
 	lateral_acceleration=fy_front+fy_rear
 	var turn_accel:float=(lf*fy_front-lr*fy_rear)/(2.05+0.65*body.payload)
 	yaw_rate+=turn_accel*dt

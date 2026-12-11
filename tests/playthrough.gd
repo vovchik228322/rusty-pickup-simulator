@@ -55,14 +55,23 @@ func test_wet_handling(game:Game) -> void:
 	print("72 km/h braking distance (m), dry %.2f / wet %.2f / loaded dry %.2f / handbrake %.2f" % [dry,wet,loaded,hand])
 	check(dry>18 and dry<27 and wet>dry*1.3,"Dry and wet tyre adhesion at 72 km/h")
 	check(loaded>dry*1.06 and hand>dry*1.5,"Payload and rear-only handbrake should extend the stopping distance")
-	var yaw:Array[float]=[]
-	for rain in [0.0,1.0]:
-		set_up_road_test(game,0,17)
-		for i in 32:
-			game.truck.drive(STEP,0,1,false,0,0.14,29.5,12,game.moped,rain)
-		yaw.append(-game.truck.rotation.y)
-		check(game.truck.dynamics.scrub>0.08 and absf(game.truck.dynamics.sideways)>0.1,"Loss of lateral grip during hard steering")
-	check(yaw[0]>yaw[1]*1.12 and yaw[1]>0,"Wet steering response at equal entry speed")
+	# A brief keyboard turn at 54 km/h used to keep rotating the powered pickup
+	# long after release. Measure sideslip, steering authority and recovery.
+	for slush in [0.0,1.0]:
+		set_up_road_test(game,0,15)
+		game.truck.position=Vector3(-1.5,0,350)
+		var peak_slip:=0.0
+		for i in 84:
+			game.truck.drive(STEP,1,1 if i<24 else 0,false,3,0.14,25.5,12,game.moped,slush,false,true)
+			peak_slip=maxf(peak_slip,absf(rad_to_deg(atan2(game.truck.dynamics.sideways,game.truck.speed))))
+			if i==23:
+				check(-game.truck.rotation.y>deg_to_rad(4),"Steering pulse failed to turn pickup")
+			if i==47:
+				check(absf(game.truck.dynamics.yaw_rate)<deg_to_rad(4),"Pickup continued rotating after steering release")
+		print("54 km/h steering pulse, slush ",slush,", peak slip (deg) ",peak_slip)
+		check(peak_slip<2 and absf(game.truck.dynamics.sideways)<0.10,"Powered pickup spun or drifted after steering release")
+	var tyre:=game.truck.dynamics
+	check(tyre.coefficient(Vector3(0,0,350),1,0.14)>tyre.coefficient(Vector3(4.95,0,350),1,0.14),"Ploughed lane and snowy shoulder have identical grip")
 	set_up_road_test(game,0,-2.5)
 	for i in 24:
 		game.truck.drive(STEP,0,1,false,0,0.14,29.5,12,game.moped)
@@ -605,12 +614,12 @@ func test_weather_camera_story(game: Game) -> void:
 	for i in 66:
 		weather.advance(1)
 	check(weather.target!=weather.CLEAR and weather.blend>0 and weather.blend<1,"First weather front did not arrive gradually")
-	weather.restore({"target":weather.RAIN,"blend":0,"remaining":100,"rng":"1804"})
+	weather.restore({"target":weather.SNOW,"blend":0,"remaining":100,"rng":"1804"})
 	for i in 42:
 		weather.advance(1)
 	weather.render_weather(game)
-	check(weather.air.y>0.99 and weather.wetness>0.55 and weather.drops.visible and weather.patter.playing,"Rain or road wetting failed")
-	check(weather.patter.stream.loop_mode==AudioStreamWAV.LOOP_FORWARD,"Rain track not looped")
+	check(weather.air.y>0.99 and weather.wetness>0.55 and weather.drops.visible and weather.patter.playing,"Snowfall or slush accumulation failed")
+	check(weather.patter.stream.loop_mode==AudioStreamWAV.LOOP_FORWARD,"Winter wind track not looped")
 	await create_timer(0.10).timeout
 	var rain:=weather.snapshot()
 	var moisture:=weather.wetness
@@ -701,7 +710,7 @@ func test_weather_camera_story(game: Game) -> void:
 				check(story.ending==1 and story.lantern.visible,"Amber beacon did not hold long flash")
 		check(story.chapter==i+1,"Story failed to advance chapter %d" % i)
 	game.new_game()
-	check(story.chapter==0 and not story.lantern.visible and not game.follow.enabled and not weather.drops.visible,"New game retained ending or view")
+	check(story.chapter==0 and not story.lantern.visible and not game.follow.enabled and weather.drops.visible and weather.target==weather.SNOW,"New game retained ending, camera or previous weather")
 
 func test_first_start_guide(game:Game) -> void:
 	game.new_game()

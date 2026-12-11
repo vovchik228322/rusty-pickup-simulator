@@ -41,7 +41,7 @@ func crown(seed_value: int) -> Mesh:
 
 func plant(parent: Node3D, at: Vector3, tall: float, world, radius: float, crown_width := 1.0) -> void:
 	if crowns.is_empty():
-		foliage.albedo_texture = preload("res://assets/materials/spruce_bough.png")
+		foliage.albedo_texture = preload("res://assets/materials/spruce_snow.png")
 		foliage.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 		foliage.alpha_scissor_threshold = 0.31
 		foliage.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -91,7 +91,7 @@ func horizon(world) -> void:
 	var terrain := MeshInstance3D.new()
 	terrain.mesh = range_mesh.commit()
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color("#57665e")
+	mat.albedo_color = Color("#a1b3c0")
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	terrain.material_override = mat
 	terrain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

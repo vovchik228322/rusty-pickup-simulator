@@ -173,6 +173,7 @@ func building(at: Vector3, name_text: String, color: Color) -> void:
 	for side in [-1,1]:
 		var roof := box(details,Vector3(0,4.67,side*2.41),Vector3(13.75,0.16,5.13),Color("#474b45"))
 		roof.rotation.x = side*atan(1.42/4.5)
+		box(roof,Vector3(0,0.115,0),Vector3(13.81,0.10,5.13),Color("#dce4e5"))
 	box(details,Vector3(0,5.46,0),Vector3(13.79,0.12,0.25),Color("#585951"))
 	box(details,Vector3(0,1.05,4.55),Vector3(1.7,2.1,0.12),Color("#373e37"))
 	box(details,Vector3(0.62,0.99,4.66),Vector3(0.14,0.035,0.09),Color("#aab0a6"))
@@ -205,6 +206,7 @@ func gas_station() -> void:
 		box(self, GAS + Vector3(0, 0.35, z), Vector3(0.35, 0.7, 0.35), cream)
 	box(self, GAS + Vector3(0, 4.6, 0), Vector3(10, 0.32, 11), cream)
 	box(self, GAS + Vector3(0, 4.86, 0), Vector3(10.12, 0.22, 11.12), teal)
+	box(self,GAS+Vector3(0,5.01,0),Vector3(10.21,0.10,11.21),Color("#dce4e5"))
 	for z in [-1, 1]:
 		placard(self, GAS + Vector3(0, 4.63, z * 5.57), "СЕВЕР   /   ТОПЛИВО", 0.008, PI if z < 0 else 0.0)
 	solid(GAS + Vector3(0, 0.09, 0), Vector3(1.45, 0.18, 5), Color("#afa893"))
@@ -285,6 +287,7 @@ func build() -> void:
 	for z in [-7, 7]:
 		solid(GARAGE + Vector3(0, 1.8, z), Vector3(12, 3.6, 0.28), Color("#82745e"))
 	box(self, GARAGE + Vector3(0, 3.64, 0), Vector3(12.7, 0.22, 14.5), Color("#474b45"))
+	box(self,GARAGE+Vector3(0,3.83,0),Vector3(12.79,0.17,14.57),Color("#e2e8e7"))
 	box(self, GARAGE + Vector3(-6, 3.13, 0), Vector3(0.35, 0.62, 14), Color("#67503e"))
 	placard(self, GARAGE + Vector3(-6.19, 3.14, 0), "ГАРАЖ  /  СОСНОВЫЙ КРАЙ", 0.012, -PI / 2)
 	solid(GARAGE + Vector3(4.65, 0.46, 1), Vector3(1.2, 0.92, 9.5), Color("#65513c"))
@@ -391,7 +394,7 @@ func build_crop_rows() -> void:
 	strips.index()
 	var crop := MeshInstance3D.new()
 	crop.mesh = strips.commit()
-	crop.material_override = material(Color("#8d8052"))
+	crop.material_override = material(Color("#bfd0d4"))
 	add_child(crop)
 
 func add_grass() -> void:
@@ -401,12 +404,12 @@ func add_grass() -> void:
 		var root := Vector3(rng.randf_range(-0.26,0.26),0,rng.randf_range(-0.26,0.26))
 		var direction := Vector3.RIGHT.rotated(Vector3.UP,rng.randf()*TAU)
 		var edge := direction.cross(Vector3.UP)*rng.randf_range(0.009,0.019)
-		var height := rng.randf_range(0.15,0.37)
+		var height := rng.randf_range(0.09,0.19)
 		var middle := root+Vector3.UP*height*0.63+direction*0.025
 		var tip := root+Vector3.UP*height+direction*height*0.41
 		for point in [root-edge,root+edge,middle+edge*0.72,root-edge,middle+edge*0.72,middle-edge*0.72,middle-edge*0.72,middle+edge*0.72,tip]:
 			var t: float = point.y/height
-			blade.set_color(Color("#52613a").lerp(Color("#9a9c5e"),t))
+			blade.set_color(Color("#807966").lerp(Color("#ccc6aa"),t))
 			blade.set_normal((Vector3.UP+direction*0.32).normalized())
 			blade.add_vertex(point)
 	var grass := ShaderMaterial.new()

@@ -1,10 +1,10 @@
 extends Node3D
 
-enum { CLEAR, CLOUD, RAIN, FOG }
-const NAMES := ["Ясно","Облачно","Дождь","Туман"]
-# Cloud cover, rainfall and fog density for each front.
-const FRONTS := [Vector3(0,0,0),Vector3(0.70,0,0.08),Vector3(1,1,0.25),Vector3(0.51,0,1.0)]
-const NEXT := [[CLOUD,FOG],[RAIN,RAIN,CLEAR],[FOG,CLOUD],[CLEAR,CLOUD]]
+enum { CLEAR, CLOUD, SNOW, FOG }
+const NAMES := ["Ясно","Мелкий снег","Снегопад","Туман"]
+# Cloud cover, snowfall and fog density for each front.
+const FRONTS := [Vector3(0,0,0),Vector3(0.70,0.24,0.08),Vector3(1,1,0.25),Vector3(0.51,0,1.0)]
+const NEXT := [[CLOUD,FOG],[SNOW,SNOW,CLEAR],[FOG,CLOUD],[CLEAR,CLOUD]]
 const TRANSITION := 24.0
 
 var target := CLEAR
@@ -17,7 +17,7 @@ var elapsed := 0.0
 var roofs:=PackedVector4Array()
 var rng := RandomNumberGenerator.new()
 var drops := MultiMeshInstance3D.new()
-var rain_mat := ShaderMaterial.new()
+var snow_mat := ShaderMaterial.new()
 var patter := AudioStreamPlayer.new()
 var update_in := 0.0
 
@@ -33,18 +33,18 @@ func build(world) -> void:
 		batch.set_instance_transform(i,Transform3D.IDENTITY)
 		batch.set_instance_custom_data(i,Color(scatter.randf(),scatter.randf(),scatter.randf(),1))
 	drops.multimesh=batch
-	drops.custom_aabb=AABB(Vector3(-12,-5,-12),Vector3(24,16,24))
+	drops.custom_aabb=AABB(Vector3(-12.1,-6.1,-12.1),Vector3(24.2,12.2,24.2))
 	drops.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	rain_mat.shader=preload("res://assets/county_rain.gdshader")
+	snow_mat.shader=preload("res://assets/snowfall.gdshader")
 	for site in [[world.GARAGE,6.35,7.25],[world.store.position,6.35,5.2],[world.Sites.POST,5.4,4.0],[world.Sites.WATER,5.4,4.0],[world.GAS,5.05,5.55]]:
 		var centre: Vector3=site[0]
 		roofs.append(Vector4(centre.x,centre.z,site[1],site[2]))
-	rain_mat.set_shader_parameter("roofs",roofs)
-	drops.material_override=rain_mat
+	snow_mat.set_shader_parameter("roofs",roofs)
+	drops.material_override=snow_mat
 	drops.hide()
 	add_child(drops)
 	add_child(patter)
-	patter.stream=preload("res://assets/rain_loop.wav")
+	patter.stream=preload("res://assets/winter_wind.wav")
 	restore({})
 
 func restore(data: Dictionary) -> void:
@@ -53,7 +53,7 @@ func restore(data: Dictionary) -> void:
 	rng.randomize()
 	if data.has("rng"):
 		rng.state=int(data.rng)
-	target=clampi(int(data.get("target",CLEAR)),CLEAR,FOG)
+	target=clampi(int(data.get("target",SNOW)),CLEAR,FOG)
 	remaining=clampf(data.get("remaining",65.0),0,240)
 	blend=clampf(data.get("blend",1.0),0,1)
 	var start: Array=data.get("origin",[0,0,0])
@@ -91,11 +91,11 @@ func render_weather(game) -> void:
 	drops.position=focus
 	drops.visible=air.y>0.015
 	if drops.visible:
-		rain_mat.set_shader_parameter("focus",focus)
-		rain_mat.set_shader_parameter("fall_time",elapsed)
-		rain_mat.set_shader_parameter("pickup",game.truck.position)
-		rain_mat.set_shader_parameter("heading",game.truck.rotation.y)
-		rain_mat.set_shader_parameter("rainfall",air.y)
+		snow_mat.set_shader_parameter("focus",focus)
+		snow_mat.set_shader_parameter("fall_time",elapsed)
+		snow_mat.set_shader_parameter("pickup",game.truck.position)
+		snow_mat.set_shader_parameter("heading",game.truck.rotation.y)
+		snow_mat.set_shader_parameter("snowfall",air.y)
 	if update_in>0:
 		return
 	update_in=0.35
@@ -103,9 +103,8 @@ func render_weather(game) -> void:
 	world.sky_material.set_shader_parameter("cloud_drift",elapsed/4096.0)
 	world.sky_material.set_shader_parameter("overcast",air.x)
 	world.road_material.set_shader_parameter("wetness",wetness)
-	world.road_material.set_shader_parameter("rainfall",air.y)
 	world.lake_material.set_shader_parameter("storm",air.y)
-	rain_mat.set_shader_parameter("daylight",world.last_light)
+	snow_mat.set_shader_parameter("daylight",world.last_light)
 	var listener: Vector3=game.moped.position if game.riding else game.hunter.position
 	var sheltered:bool=game.driving or under_roof(listener)
 	patter.volume_db=linear_to_db(maxf(0.001,air.y*(0.17 if sheltered else 0.52)))

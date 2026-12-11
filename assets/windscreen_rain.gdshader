@@ -34,6 +34,6 @@ void fragment() {
 	float amount=swept_water(pane,0.67,swept_water(pane,-0.13,water));
 	vec2 drops=beads(pane,vec2(36,38),amount);
 	drops+=0.68*beads(pane+vec2(0.32,TIME*(0.012+motion*0.014)),vec2(22,16),amount);
-	ALBEDO=mix(vec3(0.095,0.14,0.16),vec3(0.87,0.93,0.94),clamp(drops.y/max(drops.x,0.01)*2.8,0.0,1.0));
-	ALPHA=clamp(0.48*drops.x+0.24*drops.y,0.0,0.76);
+	ALBEDO=mix(vec3(0.69,0.75,0.79),vec3(0.95,0.97,0.98),clamp(drops.y*2.0,0.0,1.0));
+	ALPHA=clamp(0.73*drops.x+0.14*drops.y,0.0,0.86);
 }

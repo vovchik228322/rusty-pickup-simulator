@@ -17,8 +17,9 @@ void fragment() {
 	float offset = ground.y - center_z + 0.16 * sin(ground.x * 0.12) + (coarse - 0.5) * 0.44;
 	float wheels = 1.0 - smoothstep(0.17, 0.51, abs(abs(offset) - 0.90) + (fine - 0.5) * 0.19);
 	float verge = smoothstep(2.40, 3.65, abs(offset) + 0.50 * coarse);
-	vec3 packed = mix(vec3(1.0, 0.91, 0.74), vec3(0.64, 0.62, 0.56), wheels);
-	ALBEDO = stones * mix(packed, vec3(0.50, 0.63, 0.36), verge) * (0.83 + 0.33 * coarse);
+	vec3 snow = mix(vec3(0.50,0.58,0.64),vec3(0.87,0.90,0.90),coarse);
+	vec3 track = mix(stones*0.71,vec3(0.47,0.53,0.55),0.40+fine*0.32);
+	ALBEDO = mix(snow,track,wheels*(1.0-verge));
 	ROUGHNESS = mix(0.95, 0.80, wheels);
 	SPECULAR = 0.20;
 }

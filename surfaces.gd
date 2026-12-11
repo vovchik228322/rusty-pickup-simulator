@@ -59,7 +59,6 @@ func meadow() -> ShaderMaterial:
 		meadow_material.set_shader_parameter("turf",FINISHES.grass[0])
 		meadow_material.set_shader_parameter("turf_normal",FINISHES.grass[1])
 		meadow_material.set_shader_parameter("soil_normal",preload("res://assets/materials/field_soil_n.png"))
-		meadow_material.set_shader_parameter("response",preload("res://assets/materials/surface_response.jpg"))
 		meadow_material.set_shader_parameter("soil",preload("res://assets/materials/field_soil.jpg"))
 		meadow_material.set_shader_parameter("variation",preload("res://assets/materials/cloud_layers.jpg"))
 	return meadow_material

@@ -869,7 +869,13 @@ func update_hud() -> void:
 			area = landmark[1]
 	if World.Hills.ridge_height(position_on_map) > 0.1:
 		area = "СОСНОВЫЙ ГРЕБЕНЬ"
-	var surface := "асфальт" if World.Hills.asphalt(position_on_map) else ("грунтовка" if World.Hills.dirt_lane(position_on_map) else "грунт")
+	var surface := "снежная целина"
+	if World.Hills.asphalt(position_on_map):
+		surface="заснеженная обочина" if absf(position_on_map.x)>4.4 else "расчищенная дорога"
+	elif World.Hills.dirt_lane(position_on_map):
+		surface="укатанный снег"
+	elif World.Hills.concrete_pad(position_on_map):
+		surface="бетон"
 	hud.location.text = area+"   /   "+weather.NAMES[weather.target]
 	hud.details.text = "$%d  /  %s" % [money, "%d км/ч   •   %s" % [int(truck.ground_speed() * 3.6), surface] if driving else "Пешком"]
 	if riding:

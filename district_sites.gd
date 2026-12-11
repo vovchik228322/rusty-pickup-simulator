@@ -56,6 +56,7 @@ func build(world) -> void:
 			var roof: MeshInstance3D = map.box(room,Vector3(0,3.83,side*2.08),Vector3(10.9,0.13,4.35),Color.WHITE)
 			roof.rotation.x = side*0.24
 			roof.material_override = zinc
+			map.box(roof,Vector3(0,0.11,0),Vector3(10.97,0.10,4.35),Color("#dce4e5"))
 			var gable := MeshInstance3D.new()
 			var shape := PrismMesh.new()
 			shape.size = Vector3(7.84,0.99,0.14)

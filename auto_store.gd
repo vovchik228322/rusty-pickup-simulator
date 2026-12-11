@@ -107,6 +107,7 @@ func build(map, at: Vector3) -> void:
 	map.box(self,Vector3(0,3.06,4.5),Vector3(12,1.29,0.21),wall)
 	map.box(self,Vector3(0,0.01,0),Vector3(11.9,0.03,9.0),Color("#797873"))
 	map.box(self,Vector3(0,3.79,0.22),Vector3(12.7,0.19,10.45),Color("#474b45"))
+	map.box(self,Vector3(0,3.96,0.22),Vector3(12.78,0.16,10.55),Color("#dce4e5"))
 	map.box(self,Vector3(0,3.02,4.66),Vector3(6.7,0.76,0.13),Color("#354b42"))
 	map.placard(self,Vector3(0,3.02,4.74),"АВТОЗАПЧАСТИ",0.014)
 	for x in [-2.7,2.7]:

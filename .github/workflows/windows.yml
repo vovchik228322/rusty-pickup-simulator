@@ -59,7 +59,7 @@ jobs:
           test -s "$RUNNER_TEMP/windows/RustyPickup.exe"
           if test -f README.md; then cp README.md "$RUNNER_TEMP/windows/"; fi
           mkdir -p "$RUNNER_TEMP/windows/Music" "$RUNNER_TEMP/windows/docs"
-          cp docs/assembly-guide.pdf docs/garage12.jpg docs/county13.jpg docs/handling14.jpg "$RUNNER_TEMP/windows/docs/"
+          cp docs/assembly-guide.pdf docs/garage12.jpg docs/county13.jpg docs/handling14.jpg docs/winter15.jpg "$RUNNER_TEMP/windows/docs/"
           cp Music/README.txt "$RUNNER_TEMP/windows/Music/"
           git archive -o "$RUNNER_TEMP/RustyPickup-Source.zip" HEAD
       - uses: actions/upload-artifact@v4
