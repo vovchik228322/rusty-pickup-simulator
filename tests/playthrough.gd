@@ -112,6 +112,59 @@ func test_wet_handling(game:Game) -> void:
 	for i in 120: screen.advance(STEP,0,12)
 	check(screen.water<0.96 and not screen.moving,"Glass failed to dry with wipers off")
 
+func test_taxi_shift_and_privacy(game:Game) -> void:
+	game.new_game()
+	for i in 2:
+		var portrait:MeshInstance3D=game.residents.people[i].get_node("Portrait")
+		check(portrait.material_override.albedo_texture==game.residents.FACES[i],"Resident portrait texture mismatch")
+	check(not game.residents.people[2].has_node("Portrait"),"Third resident inherited a portrait")
+	game.driving=true
+	check(not game.start_cab(),"Shift began with unfinished engine")
+	for i in game.shop.PARTS.size(): game.shop.bolts[i]=game.shop.PARTS[i][2]
+	game.shop.reservoirs.fill(100.0)
+	game.key(KEY_T)
+	check(game.hud.mode=="cab","Taxi radio shortcut")
+	story_button(game,"Выйти на линию")
+	check(game.cab.active and game.props.waiting.visible and game.props.taxi_sign.visible,"Failed to clock in")
+	var balance:=game.money
+	var stops:Dictionary={}
+	for i in game.cab.TRIPS.size():
+		var origin:=game.destination()
+		game.truck.position=origin
+		game.truck.speed=2
+		game.interact()
+		check(game.stage==0,"Moving taxi picked up passenger")
+		game.truck.speed=0
+		game.interact()
+		check(game.stage==1 and game.props.seated.visible and not game.props.waiting.visible,"Taxi boarding")
+		var fare:=game.reward_due()
+		stops[[origin,game.destination()]]=true
+		if i==0:
+			check(game.load_game() and game.cab.active and game.stage==1 and game.props.seated.visible and fare==game.reward_due(),"Taxi passenger or fare lost on load")
+		game.truck.position=game.destination()
+		game.interact()
+		balance+=fare
+		check(game.money==balance and game.cab.count==i+1 and game.stage==0 and not game.props.seated.visible,"Taxi payment / next call")
+	check(stops.size()==game.cab.TRIPS.size(),"Duplicate taxi route")
+	game.key(KEY_T)
+	story_button(game,"Сойти с линии")
+	check(game.job==-1 and not game.props.taxi_sign.visible and not game.cab.active and game.money==balance,"Taxi shift close")
+	game.start_private()
+	check(game.private_time==0,"Private action began while driving")
+	game.driving=false
+	game.hunter.position=World.GARAGE
+	var clock_before:=game.clock
+	game.menu("inventory")
+	story_button(game,"Мастурбация")
+	check(game.hud.mode=="privacy" and game.hud.overlay.color.a==1,"Garage privacy screen")
+	game.key(KEY_ESCAPE)
+	check(game.hud.mode.is_empty() and game.clock==clock_before,"Cancel private action")
+	game.start_private()
+	game._physics_process(3)
+	check(game.hud.mode.is_empty() and is_equal_approx(game.clock,clock_before+5.0/1440.0),"Time skip did not finish")
+	game.hunter.position=World.DEPOT
+	check(not game.can_have_privacy(),"Private action available on the street")
+
 func test_update(game: Game) -> void:
 	game.hud.hide_menu()
 	game.driving = false
@@ -1097,6 +1150,7 @@ func run() -> void:
 	test_drivetrain_and_store(game)
 	test_local_traffic_and_ground(game)
 	test_wet_handling(game)
+	test_taxi_shift_and_privacy(game)
 	await test_relay_job(game)
 	test_first_start_guide(game)
 	await test_weather_camera_story(game)

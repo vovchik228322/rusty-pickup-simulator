@@ -37,6 +37,8 @@ var fuel := 0.0
 var heat := 20.0
 var wear := 0.0
 var money := 500
+var cab:=preload("res://taxi_shift.gd").new()
+var private_time:=0.0
 var props := preload("res://contract_props.gd").new()
 var repair_time := 0.0
 var last_gate_position := Vector3.ZERO
@@ -133,6 +135,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		key(event.physical_keycode)
 
 func key(code: Key) -> void:
+	if hud.mode=="privacy":
+		if code==KEY_ESCAPE: finish_private(false)
+		return
 	if hud.mode=="guide" and code==KEY_G:
 		hud.hide_menu()
 		return
@@ -151,6 +156,9 @@ func key(code: Key) -> void:
 		return
 	match code:
 		KEY_1: relay.toggle(self)
+		KEY_T:
+			if driving and truck.ground_speed()<=cab.STOP_SPEED: menu("cab")
+			elif driving: hud.toast("Остановитесь, чтобы ответить диспетчеру")
 		KEY_X:
 			if driving: hud.toast(truck.screen.toggle())
 		KEY_V:
@@ -200,6 +208,10 @@ func key(code: Key) -> void:
 				hud.toast("Используйте эвакуацию в меню паузы")
 
 func _physics_process(dt: float) -> void:
+	if session and hud.mode=="privacy":
+		private_time-=dt
+		if private_time<=0: finish_private(true)
+		return
 	if not session or not hud.mode.is_empty():
 		return
 	if riding:
@@ -271,6 +283,7 @@ func drive_step(dt: float, throttle: float, turn: float, handbrake: bool, servic
 	var brakes := 12.0 * (1.55 if installed[2] else 1.0)
 	var collision_speed := truck.drive(dt, throttle, turn, handbrake, torque if ignition else 0.0, grip, limit, brakes, moped,weather.wetness,service_brake,ignition)
 	if collision_speed > 2.0:
+		if cab.active and stage==1: cab.tip=0
 		var damage := minf(0.85,0.00095*pow(collision_speed-2.0,2))
 		wear = minf(1,wear+damage)
 		hud.toast("Удар %.0f км/ч • состояние %d%%" % [collision_speed*3.6,roundi((1-wear)*100)])
@@ -362,7 +375,7 @@ func enter_truck() -> void:
 	truck.door.rotation.y = 0
 	yaw = 0
 	pitch = -0.065
-	hud.toast("I • зажигание   Shift • тормоз   Space • ручник   X • дворники")
+	hud.toast("I • зажигание   Shift • тормоз   Space • ручник   X • дворники   T • такси")
 
 func dismount_moped() -> void:
 	if absf(moped.speed) > 0.9:
@@ -659,8 +672,43 @@ func secondary() -> void:
 		hud.toast(shop.remove(target_id))
 		save_game()
 
+func start_cab() -> bool:
+	if not driving or truck.ground_speed()>cab.STOP_SPEED or job>=0 or not shop.assembled(): return false
+	job=JOBS.find_custom(func(entry): return entry.get("kind","")=="taxi")
+	stage=0
+	cab.active=true
+	cab.count=0
+	cab.earnings=0
+	cab.tip=60
+	update_contract()
+	save_game()
+	hud.hide_menu()
+	hud.toast("На линии • "+str(current_step()[1]))
+	return true
+
+func can_have_privacy() -> bool:
+	var local:=hunter.position-World.GARAGE
+	return session and not driving and not riding and shop.held==-1 and life.active.is_empty() and absf(local.x)<5.9 and absf(local.z)<6.8
+
+func start_private() -> void:
+	if not can_have_privacy(): return
+	private_time=2.5
+	menu("privacy")
+	hud.overlay.color=Color.BLACK
+
+func finish_private(completed_action:bool) -> void:
+	private_time=0
+	hud.overlay.color=Color("#171d1ce9")
+	hud.hide_menu()
+	if completed_action:
+		clock=fposmod(clock+5.0/1440.0,1.0)
+		save_game()
+		hud.toast("Прошло пять минут")
+	else:
+		hud.toast("Действие отменено")
+
 func current_step() -> Array:
-	return JOBS[job].route[stage]
+	return cab.step(stage) if cab.active else JOBS[job].route[stage]
 
 func kind() -> String:
 	return JOBS[job].get("kind","") if job >= 0 else ""
@@ -674,6 +722,7 @@ func intact_panes() -> int:
 	return ceili(glass_condition*props.PANES)
 
 func reward_due() -> int:
+	if cab.active: return cab.base_fare()+cab.tip
 	var reward: int = JOBS[job].reward
 	return roundi(float(reward)*intact_panes()/props.PANES) if kind() == "glass" else reward
 
@@ -695,6 +744,8 @@ func shake_glass(dt: float, impact_speed: float) -> void:
 func update_contract() -> void:
 	props.show_glass(kind()=="glass",intact_panes())
 	truck.payload = 0.24*intact_panes()/props.PANES if kind()=="glass" else (0.32 if job>=0 and current_step()[3] else 0.0)
+	props.taxi_sign.visible=cab.active
+	if kind()=="taxi" and stage==1: truck.payload=0.055
 	beacon.visible = job >= 0
 	truck.cargo.visible = job >= 0 and current_step()[3]
 	papers.visible = job >= 0 and current_step()[2] and current_step().size() == 4 and kind() != "rescue"
@@ -734,6 +785,7 @@ func accept(index: int, office := "depot") -> bool:
 	return true
 
 func end_contract() -> void:
+	cab.active=false
 	job = -1
 	stage = 0
 	job_seconds = 0
@@ -774,7 +826,7 @@ func deliver() -> bool:
 		if driving or riding or hunter.position.distance_to(destination()) >= interaction_radius():
 			hud.toast("Выйдите из транспорта и подойдите к документам")
 			return false
-	elif truck.position.distance_to(step[0]) > 8 or truck.ground_speed() > 1.0:
+	elif truck.position.distance_to(destination()) > (4.0 if cab.active else 8.0) or truck.ground_speed() > (cab.STOP_SPEED if cab.active else 1.0):
 		hud.toast("Остановите пикап у метки")
 		return false
 	if step.size()>4 and not operate_fixture(step[4]):
@@ -817,6 +869,16 @@ func advance_stage() -> void:
 		var reward := reward_due()
 		money += reward
 		completed += 1
+		if cab.active:
+			cab.count+=1
+			cab.earnings+=reward
+			cab.sequence=(cab.sequence+1)%cab.TRIPS.size()
+			cab.tip=60
+			stage=0
+			update_contract()
+			save_game()
+			hud.toast("Поездка оплачена • +$%d. Следующая подача • %s" % [reward,cab.stop_for(0)[0]])
+			return
 		if kind() == "rescue":
 			world.traffic.recently_repaired = true
 			world.traffic.rescue_motor.crank(true)
@@ -878,6 +940,8 @@ func update_hud() -> void:
 		surface="бетон"
 	hud.location.text = area+"   /   "+weather.NAMES[weather.target]
 	hud.details.text = "$%d  /  %s" % [money, "%d км/ч   •   %s" % [int(truck.ground_speed() * 3.6), surface] if driving else "Пешком"]
+	if cab.active and driving:
+		hud.details.text+="   /   Такси • $%d + $%d чаевых" % [cab.base_fare(),cab.tip]
 	if riding:
 		hud.details.text = "$%d  /  Мопед • %s%d км/ч" % [money, "Задний ход • " if moped.speed < -0.05 else "", roundi(absf(moped.speed) * 3.6)]
 		hud.objective.text = "S • тормоз / назад   /   Space • стоп   /   F • слезть"
@@ -899,8 +963,10 @@ func update_hud() -> void:
 		hud.prompt.text += "   K   %s • ржавчина %d%%" % [Pickup.PANELS[panel_id], truck.rust.get(panel_id,100)]
 	if target == "moped":
 		hud.prompt.text = "F   Сесть на мопед"
-	if driving and job >= 0 and truck.position.distance_to(destination()) < 8:
-		hud.prompt.text = ("F   Выйти к метке" if current_step()[2] else "E   " + str(current_step()[1])) if truck.ground_speed() <= 1 else "Shift   Остановиться у метки"
+	if driving and job<0:
+		hud.prompt.text="T   Рация такси"
+	if driving and job >= 0 and truck.position.distance_to(destination()) < (4.0 if cab.active else 8.0):
+		hud.prompt.text = ("F   Выйти к метке" if current_step()[2] else "E   " + str(current_step()[1])) if truck.ground_speed() <= (cab.STOP_SPEED if cab.active else 1.0) else "Shift   Остановиться у метки"
 	if kind() == "rally" and driving and truck.position.distance_to(destination()) < 50:
 		hud.prompt.text = "Пройдите между флагами по ходу маршрута"
 	if kind() == "rescue" and stage == 1 and not driving and not riding and hunter.position.distance_to(destination()) < 2.1:
@@ -940,7 +1006,7 @@ func update_hud() -> void:
 	hud.navigation.text = "%s   %s   %d м" % [arrow, caption, position_on_map.distance_to(goal)]
 
 func menu(which: String) -> void:
-	var captions := {"relay":relay.TITLE,"guide":"Сборка двигателя", "story": story.TITLE, "main": "Rusty Pickup Simulator", "pause": "Пауза", "confirm": "Начать заново?", "post":"Сельская почта", "water":"Насосная № 2", "depot": "Доска заказов", "shop": "Автозапчасти", "parts":"Комплекты тюнинга", "fluids":"Масла и жидкости", "supplies":"Дорожные товары", "checkout":"Касса", "service":"Сервис", "upgrade": "Верстак тюнинга", "map": "Карта округа", "journal": "Журнал", "inventory": "Инвентарь", "settings": "Настройки", "station": "АЗС «Север»"}
+	var captions := {"privacy":"Личное время","cab":"Районное такси","relay":relay.TITLE,"guide":"Сборка двигателя", "story": story.TITLE, "main": "Rusty Pickup Simulator", "pause": "Пауза", "confirm": "Начать заново?", "post":"Сельская почта", "water":"Насосная № 2", "depot": "Доска заказов", "shop": "Автозапчасти", "parts":"Комплекты тюнинга", "fluids":"Масла и жидкости", "supplies":"Дорожные товары", "checkout":"Касса", "service":"Сервис", "upgrade": "Верстак тюнинга", "map": "Карта округа", "journal": "Журнал", "inventory": "Инвентарь", "settings": "Настройки", "station": "АЗС «Север»"}
 	hud.open(which, captions[which])
 	weather.patter.stop()
 	weather.update_in=0.0
@@ -951,6 +1017,19 @@ func menu(which: String) -> void:
 	if crank_left > 0:
 		crank_left = 0
 	match which:
+		"privacy":
+			hud.paragraph("Дверь закрыта. Esc — прервать.")
+		"cab":
+			if cab.active:
+				hud.paragraph("%s → %s   •   Тариф $%d   •   Чаевые $%d" % [cab.stop_for(0)[0],cab.stop_for(1)[0],cab.base_fare(),cab.tip])
+				hud.paragraph("За смену поездок: %d. Заработано: $%d." % [cab.count,cab.earnings])
+				hud.button("Сойти с линии",func(): end_contract(); hud.hide_menu(); hud.toast("Смена закрыта • заработано $%d" % cab.earnings))
+			else:
+				hud.paragraph("На остановке нажмите E для посадки и высадки. Диспетчер передаст следующий вызов сразу после оплаты. За поездку без столкновений пассажир оставит $60 чаевых.")
+				if job>=0: hud.paragraph("Сначала завершите текущий заказ.")
+				elif not shop.assembled(): hud.paragraph("Для работы соберите двигатель и долейте рабочие жидкости.")
+				hud.button("Выйти на линию",start_cab,job>=0 or not shop.assembled())
+			hud.button("Закрыть рацию",hud.hide_menu)
 		"relay": relay.page(self)
 		"guide": guide.page(self)
 		"story": story.page(self)
@@ -1027,9 +1106,9 @@ func menu(which: String) -> void:
 			hud.paragraph("Заказов выполнено: %d" % completed)
 			if job >= 0:
 				var entry: Dictionary = JOBS[job]
-				hud.paragraph("%s   •   $%d" % [entry.name, reward_due()])
+				hud.paragraph("%s   •   $%d" % ["Районное такси" if cab.active else entry.name, reward_due()])
 				for i in entry.route.size():
-					hud.paragraph("%s %s" % ["✓" if i < stage else ("→" if i == stage else "·"), entry.route[i][1]])
+					hud.paragraph("%s %s" % ["✓" if i < stage else ("→" if i == stage else "·"), cab.step(i)[1] if cab.active else entry.route[i][1]])
 				if kind() == "rally":
 					hud.paragraph("Проезжайте створы по порядку. На шоссе держитесь правой полосы, затем сверните на грунтовку к озеру.")
 				elif kind() == "glass":
@@ -1045,6 +1124,7 @@ func menu(which: String) -> void:
 				hud.paragraph("Новых заказов нет. Заедьте на склад перевозок и подойдите к доске.")
 
 		"inventory":
+			hud.button("Мастурбация • уединиться в гараже",start_private,not can_have_privacy())
 			hud.paragraph("Мочевой пузырь %d%%   •   Удерживайте U пешком" % int(life.bladder))
 			var available := shop.held == -1 and not driving and not riding and life.active.is_empty()
 			hud.button("Выпить пиво • бутылок %d" % life.beers, func(): use_supply("beer"), life.beers == 0 or not available)
@@ -1240,6 +1320,7 @@ func begin() -> void:
 	update_hud()
 
 func new_game() -> void:
+	cab.restore({})
 	follow.enabled=false
 	guide.started=false
 	guide.hints=true
@@ -1307,7 +1388,7 @@ func save_game() -> void:
 	if not session:
 		return
 	var data := {
-		"version": 9, "windscreen":truck.screen.snapshot(), "relay":relay.snapshot(), "assembly_hints":guide.hints, "first_start":guide.started, "ferry_story":{"chapter":story.chapter,"ending":story.ending}, "weather":weather.snapshot(), "third_person":follow.enabled, "basket": world.store.basket, "body_tilt": [truck.rotation.x,truck.rotation.z] if truck.suspension.last.distance_to(truck.position)<0.1 else [], "district": world.sites.state.snapshot(), "glass_condition": glass_condition, "traffic_trips":world.traffic.trip_snapshot(), "traffic": world.traffic.distances, "traffic_speeds": world.traffic.speeds, "rust": truck.rust, "stage": stage, "job_seconds": job_seconds, "beers": life.beers, "cigarettes": life.cigarettes, "bladder": life.bladder, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
+		"version": 9, "taxi_shift":cab.snapshot(), "windscreen":truck.screen.snapshot(), "relay":relay.snapshot(), "assembly_hints":guide.hints, "first_start":guide.started, "ferry_story":{"chapter":story.chapter,"ending":story.ending}, "weather":weather.snapshot(), "third_person":follow.enabled, "basket": world.store.basket, "body_tilt": [truck.rotation.x,truck.rotation.z] if truck.suspension.last.distance_to(truck.position)<0.1 else [], "district": world.sites.state.snapshot(), "glass_condition": glass_condition, "traffic_trips":world.traffic.trip_snapshot(), "traffic": world.traffic.distances, "traffic_speeds": world.traffic.speeds, "rust": truck.rust, "stage": stage, "job_seconds": job_seconds, "beers": life.beers, "cigarettes": life.cigarettes, "bladder": life.bladder, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
 		"job": job, "completed": completed, "owned": owned, "installed": installed,
 		"paired": shop.paired, "inserted": shop.inserted, "bolts": shop.bolts, "reservoirs": shop.reservoirs, "canisters": shop.canisters, "held": shop.held,
 		"items": shop.loose_items().map(func(item): return pack(item.position)),
@@ -1342,6 +1423,8 @@ func load_game() -> bool:
 	wear = clampf(data.get("wear", 0), 0, 1)
 	heat = clampf(data.get("heat", 20), 20, 130)
 	job = clampi(int(data.get("job", -1)), -1, JOBS.size() - 1)
+	cab.restore(data.get("taxi_shift",{}))
+	cab.active=cab.active and kind()=="taxi"
 	glass_condition = clampf(data.get("glass_condition",1.0),0,1) if kind() == "glass" else 1.0
 	stage = clampi(int(data.get("stage", 0)), 0, JOBS[job].route.size()-1) if job >= 0 else 0
 	job_seconds = clampf(data.get("job_seconds", 0), 0, JOBS[job].get("seconds", 0)) if job >= 0 else 0.0

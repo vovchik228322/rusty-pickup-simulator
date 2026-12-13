@@ -8,6 +8,7 @@ var strapped_count := -1
 var gate := Node3D.new()
 var tools_case := Node3D.new()
 var waiting: Node3D
+var taxi_sign:=Node3D.new()
 var seated: Node3D
 var goodbye := 0.0
 
@@ -53,7 +54,14 @@ func build(world, truck: Node3D, beacon: Node3D) -> void:
 	world.box(tools_case,Vector3(0,0.51,0),Vector3(0.27,0.036,0.036),Color("#5d6460"))
 	waiting = world.traffic.rider(self,Vector3.ZERO,Color("#934b43"),false)
 	seated = world.traffic.rider(truck,Vector3(0.40,0.99,0.10),Color("#934b43"),true)
-	for prop in [gate,tools_case,waiting,seated]:
+	truck.add_child(taxi_sign)
+	taxi_sign.position=Vector3(0,2.129,0.12)
+	world.box(taxi_sign,Vector3.ZERO,Vector3(0.52,0.14,0.18),Color("#f8c152"))
+	for i in 7:
+		for j in 2:
+			if (i+j)%2==0:
+				world.box(taxi_sign,Vector3((i-3)*0.064,0.03-j*0.06,-0.092),Vector3(0.06,0.054,0.008),Color("#252a2d"))
+	for prop in [gate,tools_case,waiting,seated,taxi_sign]:
 		prop.hide()
 
 func refresh(kind: String, stage: int, beacon: Node3D) -> void:
