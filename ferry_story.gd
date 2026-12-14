@@ -131,7 +131,7 @@ func act(game, step: int, option: int) -> void:
 		callsign.play()
 	if step==5:
 		ending=1+option
-		game.money+=PAY
+		game.wallet.record(PAY,TITLE,game.clock)
 	chapter+=1
 	refresh()
 	game.hud.hide_menu()

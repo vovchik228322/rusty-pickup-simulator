@@ -216,7 +216,7 @@ func apply_choice(game,step:int,option:int) -> void:
 			position_drones()
 		4:
 			ending=1+option
-			game.money+=1350 if option==0 else 1150
+			game.wallet.record(1350 if option==0 else 1150,TITLE,game.clock)
 			stage=5
 		_: return
 	game.hud.hide_menu()
@@ -271,7 +271,7 @@ func fire(game) -> void:
 		position_drones()
 		if hits.min()==2:
 			stage=5 if drill else 4
-			if drill: game.money+=200
+			if drill: game.wallet.record(200,"Смена на весовой",game.clock)
 			game.hud.toast("Смена закрыта • +$200" if drill else "Запись уцелела. Отвезите ленту диспетчеру.")
 			drill=false
 			clear_bolts()

@@ -198,7 +198,7 @@ func test_update(game: Game) -> void:
 	check(game.load_game() and game.stage == 1 and game.truck.cargo.visible, "Lost backhaul stage")
 	game.truck.position = World.STOPS[0]
 	game.interact()
-	check(game.job == -1 and not game.deliver() and game.money == cash-17+1650, "Backhaul reward")
+	check(game.job == -1 and not game.deliver() and game.money == cash-17+790, "Backhaul reward")
 	game.truck.position = World.DEPOT
 	check(game.accept(4) and game.papers.visible, "Courier paperwork missing")
 	game.truck.position = game.current_step()[0]
@@ -208,7 +208,7 @@ func test_update(game: Game) -> void:
 	for i in 2:
 		game.hunter.position = game.current_step()[0]
 		game.interact()
-	check(game.job == -1 and game.money == cash-17+1650+790, "Courier route failed")
+	check(game.job == -1 and game.money == cash-17+790+260, "Courier route failed")
 	game.truck.position = World.DEPOT
 	check(game.accept(5), "Timed contract unavailable")
 	game.tick_contract(30)
@@ -221,7 +221,7 @@ func test_update(game: Game) -> void:
 	game.truck.position = game.current_step()[0]
 	game.driving = true
 	game.interact()
-	check(game.money == cash-17+1650+790+980, "Timed job failed to pay")
+	check(game.money == cash-17+790+260+420, "Timed job failed to pay")
 	game.recover()
 	game.truck.hood.rotation.x = 0
 	game.hunter.position = game.truck.to_global(Vector3(0,0,-3.15))
@@ -263,7 +263,7 @@ func test_county(game: Game) -> void:
 	var balance := game.money
 	game.truck.position = game.destination()
 	game.interact()
-	check(game.job == -1 and game.money == balance+1250 and not game.props.seated.visible and game.props.waiting.visible, "Taxi dropoff")
+	check(game.job == -1 and game.money == balance+590 and not game.props.seated.visible and game.props.waiting.visible, "Taxi dropoff")
 	game.truck.position = World.DEPOT
 	check(game.accept(7), "Sprint failed to start")
 	var gate := game.destination()
@@ -283,7 +283,7 @@ func test_county(game: Game) -> void:
 		game.tick_contract(STEP)
 		if i == 2:
 			check(game.load_game() and game.stage == 3 and game.props.gate.visible, "Lost hill checkpoint")
-	check(game.job == -1 and game.money == balance+1250+1850, "Rally finish payout")
+	check(game.job == -1 and game.money == balance+590+860, "Rally finish payout")
 	game.truck.position = World.DEPOT
 	check(game.accept(8) and game.world.traffic.stranded.visible, "Breakdown unavailable")
 	game.driving = false
@@ -295,13 +295,20 @@ func test_county(game: Game) -> void:
 	game.work_on_engine(STEP,false)
 	check(game.repair_time == 0, "Interrupted roadside repair retained progress")
 	game.work_on_engine(3.1,true)
-	check(game.job == -1 and game.money == balance+1250+1850+1450 and game.world.traffic.recently_repaired, "Roadside assist payout")
+	check(game.job == -1 and game.money == balance+590+860+670 and game.world.traffic.recently_repaired, "Roadside assist payout")
 	game.recover()
 	var money_before := game.money
 	game.restore_body()
 	game.restore_body()
 	check(game.money == money_before-150 and game.truck.rust.values().all(func(v): return v==0), "Body restoration or repeat charge failed")
 	game.hud.hide_menu()
+	# Finance the last kit by taking the first day's featured job.
+	game.truck.position=World.DEPOT
+	check(game.accept(1) and game.reward_due()==625,"First featured freight rate incorrect")
+	game.truck.position=game.destination()
+	var before_sawmill:=game.money
+	check(game.deliver() and game.money==before_sawmill+625,"Featured job bonus missing")
+	game.recover()
 	for id in [3,4,6,7,8]:
 		check(game.purchase(id) and game.fit(id) and game.shop.tuning.kits[id].is_visible_in_tree(), "Failed to fit visible kit %d" % id)
 	check(game.load_game() and game.installed[8] and game.shop.tuning.kits[8].is_visible_in_tree(), "Lost fitted oil cooler")
@@ -497,7 +504,7 @@ func test_district(game: Game) -> void:
 	for i in 2:
 		game.hunter.position=game.destination()
 		game.interact()
-	check(game.job==-1 and game.money==balance+470,"Mail payment missing")
+	check(game.job==-1 and game.money==balance+230,"Mail payment missing")
 	game.hunter.position=World.Sites.WATER+World.Sites.DESK
 	game.interact()
 	check(game.hud.mode=="water" and game.can_accept(11,"water") and not game.can_accept(12,"water"),"Pump counter did not distinguish freight and field work")
@@ -514,7 +521,7 @@ func test_district(game: Game) -> void:
 	game.interact()
 	game.hunter.position=World.Sites.OUTLET
 	game.interact()
-	check(game.job==-1 and game.money==balance+1010 and sites.outlet_flow.emitting,"Pump test failed or paid incorrectly")
+	check(game.job==-1 and game.money==balance+410 and sites.outlet_flow.emitting,"Pump test failed or paid incorrectly")
 	game.truck.position=World.Sites.DOCK
 	game.hunter.position=World.Sites.WATER+World.Sites.DESK
 	check(game.accept(12,"water"),"Flange shipment unavailable with assembled truck")
@@ -528,7 +535,7 @@ func test_district(game: Game) -> void:
 	game.hunter.position=World.Sites.PRESS
 	game.interact()
 	game.interact()
-	check(game.money==balance+2400 and game.job==-1,"Freight paid twice or not at all")
+	check(game.money==balance+1110 and game.job==-1,"Freight paid twice or not at all")
 	state.restore({})
 	check(state.records["post.press"].value==0 and state.records["water.pump"].value==0,"Missing snapshot did not default to fresh state")
 
@@ -542,12 +549,12 @@ func test_glass(game: Game) -> void:
 	game.truck.speed = 14
 	for i in 180:
 		game.drive_step(STEP,1,0,false)
-	check(game.reward_due()==1600 and game.glass_condition==1,"Smooth highway damaged glass")
+	check(game.reward_due()==800 and game.glass_condition==1,"Smooth highway damaged glass")
 	game.truck.position = game.destination()
 	game.truck.speed = 0
 	var balance := game.money
 	game.interact()
-	check(game.money==balance+1600 and not game.props.rack.visible,"Intact shipment payout")
+	check(game.money==balance+800 and not game.props.rack.visible,"Intact shipment payout")
 	game.truck.position = World.DEPOT
 	check(game.accept(9),"Fragile job could not be repeated")
 	var field := Vector3(-108,0,-195)
@@ -567,7 +574,7 @@ func test_glass(game: Game) -> void:
 	balance = game.money
 	game.truck.position = game.destination()
 	game.interact()
-	check(game.money==balance+200*remaining and not game.deliver(),"Partial shipment payout")
+	check(game.money==balance+80*remaining and not game.deliver(),"Partial shipment payout")
 	game.truck.position = World.DEPOT
 	game.accept(9)
 	game.truck.bump_acceleration = 0
@@ -1113,7 +1120,7 @@ func test_loop_features(game:Game) -> void:
 		check(not mirrors.active[i] and mirrors.views[i].render_target_update_mode==SubViewport.UPDATE_DISABLED,"Distant mirror still rendering")
 	truck.position=World.Hills.EAST_GAS-Vector3.RIGHT*4
 	game.interact()
-	check(game.hud.mode=="station" and game.hud.title.text.contains("Восток") and game.refuel(5) and game.money==485,"Eastern fuel stop failed")
+	check(game.hud.mode=="station" and game.hud.title.text.contains("Восток") and game.refuel(5) and game.money==205,"Eastern fuel stop failed")
 	game.hud.hide_menu()
 	game.hunter.position=World.Hills.WEST_SERVICE+Vector3.BACK*1.8
 	truck.position=World.Hills.WEST_SERVICE+Vector3.RIGHT*4
@@ -1121,7 +1128,7 @@ func test_loop_features(game:Game) -> void:
 	game.interact()
 	check(game.hud.mode=="service","Western service did not open")
 	game.service(true)
-	check(is_zero_approx(game.wear) and game.money==395 and game.hud.mode=="service","Western service payment or repair failed")
+	check(is_zero_approx(game.wear) and game.money==77 and game.hud.mode=="service","Western service payment or repair failed")
 	game.hud.hide_menu()
 	for car in traffic.cars: car.hide()
 	for route in [4,5]:
@@ -1157,7 +1164,7 @@ func test_loop_features(game:Game) -> void:
 	for i in 3:
 		truck.position=game.destination()
 		check(game.deliver(),"Ring delivery stage rejected")
-	check(game.job<0 and game.money==2950 and not game.deliver(),"Ring payment missing or duplicated")
+	check(game.job<0 and game.money==1670 and not game.deliver(),"Ring payment missing or duplicated")
 	game.new_game()
 
 func run() -> void:
@@ -1172,7 +1179,7 @@ func run() -> void:
 	game.new_game()
 	await test_fields_and_reverse(game)
 	game.new_game()
-	check(game.money == 500 and not game.purchase(0), "Incorrect starting balance or purchase without funds")
+	check(game.money == 220 and not game.purchase(0), "Incorrect starting balance or purchase without funds")
 	check(not game.ignition and game.moped.position.is_equal_approx(Game.Moped.START), "Moped missing at new game")
 	game.hunter.position = game.moped.position + Vector3(0, 0, 0.9)
 	game.key(KEY_F)
@@ -1269,7 +1276,7 @@ func run() -> void:
 	check(game.accept(0), "Could not accept delivery")
 	game.hud.hide_menu()
 	check(game.truck.cargo.visible, "Cargo failed to load")
-	check(not game.deliver() and game.money == 500, "Paid out away from destination")
+	check(not game.deliver() and game.money == 220, "Paid out away from destination")
 	game.truck.position = Vector3(0, 0, -49)
 	game.hunter.position = Vector3(1.7, 0, -49)
 	game.key(KEY_F)
@@ -1279,13 +1286,13 @@ func run() -> void:
 	drive_for(game, 4, 0, 0, true)
 	game.truck.position = World.STOPS[0]
 	game.interact()
-	check(game.money == 1180 and game.completed == 1 and game.job == -1 and not game.truck.cargo.visible, "Delivery reward or cleanup failed")
+	check(game.money == 660 and game.completed == 1 and game.job == -1 and not game.truck.cargo.visible, "Delivery reward or cleanup failed")
 	game.truck.position = World.SHOP + Vector3(0, 0, 5)
 	game.key(KEY_F)
 	game.hunter.position = World.SHOP + Vector3(1.7, 0, 0)
 	game.interact()
 	check(game.hud.mode == "shop", "Could not open shop")
-	check(game.purchase(0) and game.money == 560 and not game.purchase(0), "Purchase could not debit exactly once")
+	check(game.purchase(0) and game.money == 40 and not game.purchase(0), "Purchase could not debit exactly once")
 	check(not game.fit(0), "Upgrade could be installed at store")
 	game.hud.hide_menu()
 	game.truck.position = Vector3(0, 0, 0)
@@ -1317,7 +1324,7 @@ func run() -> void:
 	game.installed.fill(false)
 	game.truck.position = Vector3.ZERO
 	check(game.load_game(), "Saved data could not be loaded")
-	check(game.money == 560 and game.installed[0] and game.shop.assembled() and game.completed == 1, "Save lost gameplay progress")
+	check(game.money == 40 and game.installed[0] and game.shop.assembled() and game.completed == 1, "Save lost gameplay progress")
 	check(game.truck.position.is_equal_approx(location) and is_equal_approx(game.fuel, fuel), "Save lost pickup position or fuel")
 	check(game.shop.canisters == [75.0, 75.0, 75.0] and game.shop.reservoirs == [25.0, 25.0], "Liquid percentages did not survive load")
 	await test_update(game)

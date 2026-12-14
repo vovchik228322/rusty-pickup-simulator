@@ -71,7 +71,7 @@ func checkout(game) -> bool:
 		if basket[id]>capacity(game,id):
 			receipt="Количество изменилось. Уберите лишнее из корзины."
 			return false
-	game.money-=cost
+	if not game.wallet.record(-cost,"Касса автомагазина",game.clock): return false
 	var units := 0
 	for id: int in basket:
 		var count: int=basket[id]

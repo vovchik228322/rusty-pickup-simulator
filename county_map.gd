@@ -23,6 +23,9 @@ var hotzones:Array[Rect2]=[]
 var destination:Label
 var detail:Label
 var clear_button:Button
+var work_button:Button
+var usual:Array=[]
+var jobs_mode:=false
 
 func build(owner_game) -> void:
 	game=owner_game
@@ -57,8 +60,12 @@ func build(owner_game) -> void:
 	side.add_child(controls)
 	action(controls,"Где я",PAPER,func(): focus_point(player()))
 	action(controls,"Всё кольцо",PAPER,show_ring)
-	action(side,"Пикап",TRUCK,func(): mark(game.truck.position,"Пикап",true))
-	action(side,"Мопед",BIKE,func(): mark(game.moped.position,"Мопед",true))
+	usual=spots.duplicate()
+	var vehicles:=HBoxContainer.new()
+	side.add_child(vehicles)
+	action(vehicles,"Пикап",TRUCK,func(): mark(game.truck.position,"Пикап",true))
+	action(vehicles,"Мопед",BIKE,func(): mark(game.moped.position,"Мопед",true))
+	work_button=action(side,"Подработки",BIKE,toggle_work)
 	if game.job>=0:
 		action(side,"Цель заказа",GOLD,func(): mark(game.destination(),"Цель заказа",true))
 	elif game.relay.stage in [1,2,3,4]:
@@ -69,6 +76,21 @@ func build(owner_game) -> void:
 	side.add_child(game.hud.label("ЛКМ   Метка или перетаскивание\nПКМ   Снять метку\nКолесо   Масштаб     M   Закрыть",15))
 	if not Rect2(Vector2(15,15),MAP_SIZE-Vector2(30,30)).has_point(project(player())):
 		center=flat(player())
+	refresh()
+
+func toggle_work() -> void:
+	jobs_mode=not jobs_mode
+	work_button.text="Все объекты" if jobs_mode else "Подработки"
+	spots=usual.duplicate()
+	hotzones.clear()
+	if jobs_mode:
+		spots.clear()
+		var work=game.work
+		for site in ["bank","still","vendor","salvage"]:
+			spots.append([work.SITES[site],work.TITLES[site]])
+		for i in work.SCRAP.size():
+			if work.models.piles[i].visible:
+				spots.append([work.models.piles[i].position,"Лом • %d кг"%work.SCRAP[i][1]])
 	refresh()
 
 func action(side:Container, caption:String, tint:Color, callback:Callable) -> Button:
@@ -224,32 +246,40 @@ func _draw() -> void:
 		var spot:Array=spots[i]
 		var at:Vector3=spot[0]
 		var pin:=project(at)
-		if absf(at.x)<200:
+		if absf(at.x)<200 and not jobs_mode:
 			draw_line(pin,project(Vector3(0,0,at.z)),Color("#c6ae88"),maxf(1.5,2.5*zoom))
 		var w:=ThemeDB.fallback_font.get_string_size(spot[1],HORIZONTAL_ALIGNMENT_LEFT,-1,15).x
-		var point:=pin+Vector2(-w-19 if at.x<0 else 19,5)
-		if zoom<0.55 and i<9:
+		var left:=at.x<0 or (jobs_mode and i in [2,3])
+		var point:=pin+Vector2(-w-19 if left else 19,5)
+		if jobs_mode and zoom<1.6:
+			if i in [1,3]: point.y+=26 if i==1 else 8
+			if i==2: point.y-=3
+		elif zoom<0.55 and i<9:
 			# Fan labels out from nearby sites, while keeping their pins geographically exact.
 			var dy:float=[48,29,-9,12,11,-11,-2,-28,-35][i]
 			point.y+=dy
 			point.x+=signf(at.x)*12
 		var box:=Rect2(point-Vector2(4,17),Vector2(w+8,22))
 		var zone:=Rect2()
-		var show_label:=true
+		var show_label:=not jobs_mode or i<4 or zoom>1.6 or pin.distance_to(cursor)<9 or absf(at.x)>600
 		for used in labels:
 			if used.intersects(box): show_label=false
 		if show_label:
 			labels.append(box)
 			zone=box
-			var leader:=point+Vector2(w+2 if at.x<0 else -2,-5)
+			var leader:=point+Vector2(w+2 if left else -2,-5)
 			draw_line(pin,leader,Color("#e0d4b8"),1,true)
 			text_at(point,spot[1],GOLD if zone.has_point(cursor) else PAPER)
 		hotzones.append(zone)
 		draw_circle(pin,5,INK,true,-1,true)
-		draw_circle(pin,3.5,GOLD,true,-1,true)
+		draw_circle(pin,3.5,BIKE if jobs_mode and i<4 else GOLD,true,-1,true)
+	if jobs_mode:
+		text_at(Vector2(15,76),"●  Работа",BIKE,14)
+		text_at(Vector2(15,97),"●  Лом",GOLD,14)
+		for i in 4: ring(spots[i][0],BIKE,5.5)
 	if game.job>=0: ring(game.destination(),GOLD,12)
-	if game.relay.stage in [1,2,3,4]: ring(game.relay.point(),Color("#da967b"),12)
-	if not game.story.ending: ring(game.story.point(),Color("#9fdfff"),10)
+	if not jobs_mode and game.relay.stage in [1,2,3,4]: ring(game.relay.point(),Color("#da967b"),12)
+	if not jobs_mode and not game.story.ending: ring(game.story.point(),Color("#9fdfff"),10)
 	ring(game.truck.position,TRUCK,8)
 	ring(game.moped.position,BIKE,6)
 	if game.waypoint.is_finite():

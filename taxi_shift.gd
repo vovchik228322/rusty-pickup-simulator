@@ -24,7 +24,7 @@ func step(stage:int) -> Array:
 
 func base_fare() -> int:
 	var origin:Vector3=stop_for(0)[1]
-	return 120+roundi(origin.distance_to(stop_for(1)[1])*1.7)
+	return 45+roundi(origin.distance_to(stop_for(1)[1])*0.74)
 
 func snapshot() -> Dictionary:
 	return {"active":active,"sequence":sequence,"count":count,"earnings":earnings,"tip":tip}

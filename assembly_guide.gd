@@ -94,7 +94,7 @@ func next(game) -> Dictionary:
 	return card("start",4,-1,"Первый запуск","I • включите зажигание и дождитесь запуска мотора.")
 
 func update(game, dt:float) -> void:
-	var visible_here:bool=hints and not started and not game.riding and (game.driving or game.hunter.position.distance_to(World.GARAGE)<15)
+	var visible_here:bool=hints and not started and game.target not in ["still","scrap"] and not game.riding and (game.driving or game.hunter.position.distance_to(World.GARAGE)<15)
 	game.hud.guide_panel.visible=visible_here
 	if not visible_here:
 		marker.hide()

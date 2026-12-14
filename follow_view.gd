@@ -112,13 +112,18 @@ func pose(game,on_foot:Vector3,seated:bool) -> void:
 			shoulder[i].rotation=Vector3(0.47 if game.shop.held!=-1 else -swing*0.47+0.07,0,side*0.10)
 			elbows[i].rotation=Vector3(0.87 if game.shop.held!=-1 else 0.23+0.61*run+0.19*maxf(0,-swing),0,0)
 
+			if game.work.fishing():
+				var rod:Node3D=game.work.catch_game.rod
+				var grip:=rod.to_global(Vector3(side*0.03,-0.01,-0.10 if side<0 else 0.02))
+				reach(shoulder[i],elbows[i],hands[i].position+PALM,grip,basis*Vector3(side*0.39,-1,0.28))
+
 func position_camera(game, dt: float) -> void:
 	var seated:bool=game.driving or game.riding
 	game.camera.set_cull_mask_value(BODY_LAYER,enabled)
 	if not enabled:
-		avatar.visible=seated
-		if seated:
-			pose(game,game.hunter.position,true)
+		avatar.visible=seated or game.work.fishing()
+		if avatar.visible:
+			pose(game,game.hunter.position,seated)
 		distance=0
 		orbit_offset=Vector2.ZERO
 		previous=Vector3.INF

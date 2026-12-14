@@ -58,7 +58,7 @@ func build() -> void:
 	guide_text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	guide_copy.add_child(guide_text)
 	guide_panel.hide()
-	var footer := label("E действие   Q положить   F транспорт   I зажигание   M карта   Tab рюкзак   B выпить   C курить   U удерживать: справить нужду   Esc пауза", 15)
+	var footer := label("E действие   Q положить   F транспорт   I зажигание   M карта   N доходы   Tab рюкзак   B выпить   C курить   U удерживать   Esc пауза", 15)
 	footer.position = Vector2(30, 677)
 	hud.add_child(footer)
 
@@ -113,6 +113,7 @@ func open(which: String, caption: String) -> void:
 	mode = which
 	overlay.show()
 	hud.hide()
+	content.get_parent().scroll_vertical=0
 	title.text = caption
 	for child in content.get_children():
 		content.remove_child(child)
