@@ -21,6 +21,6 @@ void fragment(){
 	color *= 1.0-0.18*(1.0-smoothstep(0.0,width,line));
 	vec2 grid = abs(fract(p/100.0-vec2(0.5))-vec2(0.5));
 	color += vec3(0.047)*(1.0-smoothstep(0.0,0.009*extent.x/720.0,min(grid.x,grid.y)));
-	if (max(abs(p.x),abs(p.y))>1480.0) color = vec3(0.09,0.14,0.14);
+	if (length(p)>1480.0) color = vec3(0.09,0.14,0.14);
 	COLOR=vec4(color,1.0);
 }

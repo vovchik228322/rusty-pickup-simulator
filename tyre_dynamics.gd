@@ -24,7 +24,7 @@ func reset() -> void:
 
 static func coefficient(p:Vector3, wet:float, tyre:float) -> float:
 	if Hills.asphalt(p):
-		var shoulder:=smoothstep(3.92,5.0,absf(p.x))
+		var shoulder:=smoothstep(3.92,5.0,Hills.lane_offset(p))
 		return lerpf(lerpf(0.98,0.70,wet),lerpf(0.66,0.50,wet)+tyre*0.10,shoulder)
 	if Hills.concrete_pad(p):
 		return lerpf(0.98,0.70,wet)

@@ -6,6 +6,7 @@ const PAINT := Color("#974e35")
 const DARK := Color("#272c2a")
 const STEEL := Color("#9b9c8b")
 
+var mirrors:=preload("res://rear_views.gd").new()
 var screen:=preload("res://windscreen.gd").new()
 var dynamics:=preload("res://tyre_dynamics.gd").new()
 var suspension := preload("res://suspension.gd").new()
@@ -56,6 +57,8 @@ func build(map) -> void:
 	model.get_node("ParkedWipers").hide()
 	add_child(screen)
 	screen.build(world)
+	add_child(mirrors)
+	mirrors.build(self,world)
 	for child in model.get_children():
 		if child is MeshInstance3D and child.visible:
 			child.create_trimesh_collision()

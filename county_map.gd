@@ -2,15 +2,16 @@ extends Control
 
 const World:=preload("res://world.gd")
 const MAP_SIZE:=Vector2(724,390)
-const HOME:=Vector2(102,-220)
+const OVERVIEW:=0.238
+const Hills:=World.Hills
 const PAPER:=Color("#fff1d2")
 const GOLD:=Color("#ffbc62")
 const INK:=Color("#102123")
 const BIKE:=Color("#69e4cd")
 const TRUCK:=Color("#ffa57c")
 var game
-var center:=HOME
-var zoom:=0.72
+var center:=Vector2.ZERO
+var zoom:=OVERVIEW
 var origin:=Vector2.INF
 var drag_center:=Vector2.ZERO
 var dragged:=false
@@ -41,6 +42,8 @@ func build(owner_game) -> void:
 	relief.material=terrain
 	for i in World.STOPS.size():
 		spots.append([World.STOPS[i],World.STOP_NAMES[i]])
+	spots.append([Hills.WEST_SERVICE,"Сервис «Запад»"])
+	spots.append([Hills.EAST_GAS,"АЗС «Восток»"])
 	var side:=VBoxContainer.new()
 	row.add_child(side)
 	side.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -50,7 +53,10 @@ func build(owner_game) -> void:
 	side.add_child(destination)
 	detail=game.hud.label("",15,Color("#b9d1c7"))
 	side.add_child(detail)
-	action(side,"Показать меня",PAPER,func(): focus_point(player()))
+	var controls:=HBoxContainer.new()
+	side.add_child(controls)
+	action(controls,"Где я",PAPER,func(): focus_point(player()))
+	action(controls,"Всё кольцо",PAPER,show_ring)
 	action(side,"Пикап",TRUCK,func(): mark(game.truck.position,"Пикап",true))
 	action(side,"Мопед",BIKE,func(): mark(game.moped.position,"Мопед",true))
 	if game.job>=0:
@@ -65,11 +71,12 @@ func build(owner_game) -> void:
 		center=flat(player())
 	refresh()
 
-func action(side:VBoxContainer, caption:String, tint:Color, callback:Callable) -> Button:
+func action(side:Container, caption:String, tint:Color, callback:Callable) -> Button:
 	var btn:=Button.new()
 	btn.text=caption
 	btn.alignment=HORIZONTAL_ALIGNMENT_LEFT
 	btn.custom_minimum_size.y=36
+	btn.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	btn.add_theme_font_size_override("font_size",17)
 	btn.add_theme_color_override("font_color",tint)
 	for state in ["normal","hover","pressed","disabled"]:
@@ -95,19 +102,27 @@ func project(p:Vector3) -> Vector2:
 func unproject(point:Vector2) -> Vector2:
 	return (point-MAP_SIZE*0.5)/zoom+center
 
+func show_ring() -> void:
+	zoom=OVERVIEW
+	center=Vector2.ZERO
+	refresh()
+
 func focus_point(at:Vector3) -> void:
+	zoom=1.15
 	center=flat(at)
 	refresh()
 
 func mark(at:Vector3, caption:String, focus:=false) -> void:
 	game.waypoint=at
 	game.waypoint_name=caption
-	if focus: center=flat(at)
+	if focus:
+		zoom=maxf(zoom,0.72)
+		center=flat(at)
 	game.save_game()
 	refresh()
 
 func refresh() -> void:
-	center=center.clamp(Vector2(-1480,-1480),Vector2(1480,1480))
+	center=center.limit_length(Hills.COUNTY_RADIUS)
 	terrain.set_shader_parameter("center",center)
 	terrain.set_shader_parameter("extent",MAP_SIZE/zoom)
 	clear_button.disabled=not game.waypoint.is_finite()
@@ -116,12 +131,22 @@ func refresh() -> void:
 	queue_redraw()
 
 func select_at(point:Vector2) -> void:
+	var nearest:=7.5
+	var pin:=-1
+	for i in spots.size():
+		var distance:=point.distance_to(project(spots[i][0]))
+		if distance<nearest:
+			pin=i
+			nearest=distance
+	if pin>=0:
+		mark(spots[pin][0],spots[pin][1])
+		return
 	for i in hotzones.size():
 		if hotzones[i].has_point(point):
 			mark(spots[i][0],spots[i][1])
 			return
 	var coords:=unproject(point)
-	if maxf(absf(coords.x),absf(coords.y))>1480:
+	if coords.length()>Hills.COUNTY_RADIUS:
 		return
 	var at:=Vector3(coords.x,0,coords.y)
 	at.y=World.Hills.height(at)
@@ -175,37 +200,53 @@ func _draw() -> void:
 	draw_rect(lake,Color("#93cbd1"),false,1.5)
 	if zoom>=0.63:
 		text_at(lake.get_center()+Vector2(-28,4),"ОЗЕРО",Color("#caf1ff"),13)
-	var north:=project(Vector3(0,0,-602))
-	var south:=project(Vector3(0,0,518))
-	draw_line(north,south,INK,maxf(4,10*zoom)+2)
-	draw_line(north,south,Color("#e0d4b8"),maxf(4,10*zoom))
-	draw_dashed_line(north,south,Color("#5d665f"),1,6)
-	draw_line(project(Vector3(0,0,-347)),project(Vector3(299,0,-347)),Color("#cba36c"),maxf(2,7*zoom))
+	var origin_2d:=project(Vector3.ZERO)
+	var width:=maxf(3.0,10*zoom)
+	draw_circle(origin_2d,Hills.COUNTY_RADIUS*zoom,Color("#8baf9c"),false,1,true)
+	for line in [[Vector3.FORWARD*Hills.RING,Vector3.BACK*Hills.RING],[Vector3(-Hills.RING,0,Hills.WEST_Z),Vector3(0,0,Hills.WEST_Z)]]:
+		var start:=project(line[0])
+		var end:=project(line[1])
+		draw_line(start,end,INK,width+2,true)
+		draw_line(start,end,Color("#e0d4b8"),width,true)
+		if zoom>0.46: draw_dashed_line(start,end,Color("#5d665f"),1,6)
+	draw_line(project(Vector3(0,0,Hills.ROAD_Z)),project(Vector3(Hills.EAST_X,0,Hills.ROAD_Z)),Color("#cba36c"),maxf(2,7*zoom))
+	draw_arc(origin_2d,Hills.RING*zoom,0,TAU,513,INK,width+3,true)
+	draw_arc(origin_2d,Hills.RING*zoom,0,TAU,513,Color("#ffd38b"),width,true)
+	if zoom<0.44:
+		text_at(Vector2(15,49),"КОЛЬЦО   4,52 км",GOLD,14)
 	if zoom>0.62:
 		text_at(project(Vector3(60,0,-347))+Vector2(0,-11),"Сосновый гребень",Color("#dfce9e"),13)
 	if game.waypoint.is_finite():
 		draw_dashed_line(project(player()),project(game.waypoint),GOLD,2.4,6)
 	hotzones.clear()
 	var labels:Array[Rect2]=[]
-	for spot in spots:
+	for i in spots.size():
+		var spot:Array=spots[i]
 		var at:Vector3=spot[0]
 		var pin:=project(at)
-		if at.x<200:
+		if absf(at.x)<200:
 			draw_line(pin,project(Vector3(0,0,at.z)),Color("#c6ae88"),maxf(1.5,2.5*zoom))
 		var w:=ThemeDB.fallback_font.get_string_size(spot[1],HORIZONTAL_ALIGNMENT_LEFT,-1,15).x
 		var point:=pin+Vector2(-w-19 if at.x<0 else 19,5)
+		if zoom<0.55 and i<9:
+			# Fan labels out from nearby sites, while keeping their pins geographically exact.
+			var dy:float=[48,29,-9,12,11,-11,-2,-28,-35][i]
+			point.y+=dy
+			point.x+=signf(at.x)*12
 		var box:=Rect2(point-Vector2(4,17),Vector2(w+8,22))
-		var zone:=Rect2(pin-Vector2(8,8),Vector2(16,16))
-		var show_label:=zoom>0.31
+		var zone:=Rect2()
+		var show_label:=true
 		for used in labels:
 			if used.intersects(box): show_label=false
 		if show_label:
 			labels.append(box)
-			zone=zone.merge(box)
+			zone=box
+			var leader:=point+Vector2(w+2 if at.x<0 else -2,-5)
+			draw_line(pin,leader,Color("#e0d4b8"),1,true)
 			text_at(point,spot[1],GOLD if zone.has_point(cursor) else PAPER)
 		hotzones.append(zone)
-		draw_circle(pin,6,INK,true,-1,true)
-		draw_circle(pin,4,GOLD,true,-1,true)
+		draw_circle(pin,5,INK,true,-1,true)
+		draw_circle(pin,3.5,GOLD,true,-1,true)
 	if game.job>=0: ring(game.destination(),GOLD,12)
 	if game.relay.stage in [1,2,3,4]: ring(game.relay.point(),Color("#da967b"),12)
 	if not game.story.ending: ring(game.story.point(),Color("#9fdfff"),10)
@@ -225,6 +266,6 @@ func _draw() -> void:
 	text_at(line+Vector2(scale_m*zoom+8,5),"%d м"%scale_m)
 	if cursor.is_finite() and not dragged:
 		var point:=unproject(cursor)
-		if maxf(absf(point.x),absf(point.y))<=1480:
+		if point.length()<=Hills.COUNTY_RADIUS:
 			var height:=World.Hills.height(Vector3(point.x,0,point.y))
 			text_at(Vector2(510,373),"X %d    Z %d    %d м"%[roundi(point.x),roundi(point.y),roundi(height)],PAPER,14)

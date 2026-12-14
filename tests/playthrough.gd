@@ -963,12 +963,14 @@ func test_navigation(game:Game) -> void:
 	var chart:=game.hud.content.get_child(0).get_child(0) as CountyMap
 	await process_frame
 	await process_frame
-	map_click(chart,chart.project(World.GAS)+Vector2(34,0),MOUSE_BUTTON_LEFT)
+	check(chart.project(World.Hills.circuit(0)).y>0 and chart.project(World.Hills.circuit(PI)).y<chart.MAP_SIZE.y,"Map does not frame the whole circuit")
+	map_click(chart,chart.hotzones[3].get_center(),MOUSE_BUTTON_LEFT)
 	check(game.waypoint==World.GAS,"Map label did not select the gas station")
 	var cursor:=Vector2(146,101)
 	var anchor:=chart.unproject(cursor)
+	var initial_zoom:=chart.zoom
 	map_click(chart,cursor,MOUSE_BUTTON_WHEEL_UP)
-	check(chart.zoom>0.72 and chart.unproject(cursor).distance_to(anchor)<0.001,"Map zoom shifted cursor position")
+	check(chart.zoom>initial_zoom and chart.unproject(cursor).distance_to(anchor)<0.001,"Map zoom shifted cursor position")
 	var held:=InputEventMouseButton.new()
 	held.button_index=MOUSE_BUTTON_LEFT
 	held.position=cursor
@@ -1076,12 +1078,95 @@ func test_ride(game:Game) -> void:
 	check(inside>outside+0.5,"Load split between cleared lane and slushy shoulder was ignored")
 	game.truck.reset_suspension()
 
+func test_loop_features(game:Game) -> void:
+	game.new_game()
+	var traffic:=game.world.traffic
+	var truck:=game.truck
+	var bike:=game.moped
+	var mirrors:=truck.mirrors
+	game.driving=true
+	game.pitch=-0.065
+	game.yaw=0
+	truck.position=Vector3(2,0,-94)
+	truck.rotation=Vector3.ZERO
+	game.update_camera()
+	check(mirrors.active[0] and mirrors.active[1],"Cab mirror or driver-side mirror out of view")
+	game.yaw=-1.05
+	game.update_camera()
+	check(mirrors.active[2],"Passenger mirror not enabled on free look")
+	for i in 3:
+		check(mirrors.eyes[i].get_world_3d()==truck.get_world_3d() and not mirrors.eyes[i].get_cull_mask_value(mirrors.GLASS_LAYER),"Mirror did not share the world or recursively rendered itself")
+		check(mirrors.eyes[i].global_basis.z.dot(truck.global_basis.z)< -0.8,"View does not look behind vehicle")
+	var glass:=truck.screen
+	glass.restore({"water":0.86})
+	glass.advance(STEP,1,0)
+	var parked_rate:=glass.flow
+	glass.advance(STEP,1,24)
+	check(glass.flow>2.5*parked_rate,"Moving air did not affect water flow")
+	var flow:=glass.flow
+	glass.restore(glass.snapshot())
+	check(is_equal_approx(flow,glass.flow),"Water streaks jumped after restore")
+	game.driving=false
+	game.hunter.position=World.Hills.EAST_GAS-Vector3.RIGHT*1.65
+	game.update_camera()
+	for i in 3:
+		check(not mirrors.active[i] and mirrors.views[i].render_target_update_mode==SubViewport.UPDATE_DISABLED,"Distant mirror still rendering")
+	truck.position=World.Hills.EAST_GAS-Vector3.RIGHT*4
+	game.interact()
+	check(game.hud.mode=="station" and game.hud.title.text.contains("Восток") and game.refuel(5) and game.money==485,"Eastern fuel stop failed")
+	game.hud.hide_menu()
+	game.hunter.position=World.Hills.WEST_SERVICE+Vector3.BACK*1.8
+	truck.position=World.Hills.WEST_SERVICE+Vector3.RIGHT*4
+	game.wear=0.58
+	game.interact()
+	check(game.hud.mode=="service","Western service did not open")
+	game.service(true)
+	check(is_zero_approx(game.wear) and game.money==395 and game.hud.mode=="service","Western service payment or repair failed")
+	game.hud.hide_menu()
+	for car in traffic.cars: car.hide()
+	for route in [4,5]:
+		var circumference:=traffic.trip_length(route)
+		var before:=traffic.point_on(route,circumference-0.1)
+		check(before.distance_to(traffic.point_on(route,0.1))<0.205,"Traffic seam is not closed")
+		traffic.routes[0]=route
+		traffic.distances[0]=circumference-0.01
+		traffic.speeds[0]=10
+		traffic.place(0)
+		traffic.cars[0].show()
+		traffic.advance(STEP,truck,bike,game.hunter.position,true)
+		check(traffic.distances[0]<0.3 and traffic.speeds[0]>9 and traffic.cars[0].position.distance_to(before)<0.4,"Traffic stopped at the ring seam")
+		game.save_game()
+		check(game.load_game() and traffic.routes[0]==route and traffic.cars[0].visible,"Orbit traffic missing from save")
+		traffic.cars[0].hide()
+	check(game.world.blocked(Vector3(1100,0,1100),0.3),"Map corners extend beyond circular boundary")
+	for angle in 720:
+		var point:=World.Hills.circuit(angle*TAU/720)
+		check(World.Hills.asphalt(point) and absf(World.Hills.height(point))<0.001 and not game.world.blocked(point,4.9),"Ring obstructed near %s"%point)
+	for x in range(-710,-5,4):
+		var point:=Vector3(x,0,World.Hills.WEST_Z)
+		check(World.Hills.asphalt(point) and not game.world.blocked(point,3.8),"West access blocked")
+	for x in range(300,629,4):
+		var point:=Vector3(x,0,World.ROAD_Z)
+		check(World.Hills.dirt_lane(point) and not game.world.blocked(point,3.2),"Lake access blocked")
+	game.new_game()
+	for i in Workshop.PARTS.size(): game.shop.bolts[i]=Workshop.PARTS[i][2]
+	game.shop.reservoirs.fill(100)
+	truck.position=World.DEPOT
+	check(game.accept(Game.JOBS.size()-1),"Ring delivery could not start")
+	game.driving=true
+	for i in 3:
+		truck.position=game.destination()
+		check(game.deliver(),"Ring delivery stage rejected")
+	check(game.job<0 and game.money==2950 and not game.deliver(),"Ring payment missing or duplicated")
+	game.new_game()
+
 func run() -> void:
 	var game := Game.new()
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.save_path = "user://playthrough-test.json"
 	game.new_game()
+	test_loop_features(game)
 	await test_navigation(game)
 	test_ride(game)
 	game.new_game()

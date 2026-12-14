@@ -1,5 +1,6 @@
 extends Node3D
 
+const Hills:=preload("res://highlands.gd")
 const Shape := preload("res://vehicle_shape.gd")
 const RADIUS := 2.45
 const SOUTH := 67.0
@@ -170,9 +171,17 @@ var spawn_in:=0.0
 var cursor:=0
 
 func trip_length(route:int) -> float:
+	if route>=4: return TAU*lane_radius(route)
 	return SPAN if route<2 else SIDE_SPAN
 
+func lane_radius(route:int) -> float:
+	# The right lane is inside the curve when travelling clockwise.
+	return Hills.RING+(-RADIUS if route==4 else RADIUS)
+
 func point_on(route:int, distance:float) -> Vector3:
+	if route>=4:
+		var angle:=distance/lane_radius(route)
+		return Hills.circuit(angle if route==4 else -angle,lane_radius(route)-Hills.RING)
 	var d:=clampf(distance,0,trip_length(route))
 	var shoulder:=smoothstep(trip_length(route)-20.0,trip_length(route)-2.0,d)*3.9
 	match route:
@@ -182,6 +191,9 @@ func point_on(route:int, distance:float) -> Vector3:
 		_: return Vector3(284.0-d,0,world.ROAD_Z-1.55-shoulder)
 
 func projected(route:int, at:Vector3) -> float:
+	if route>=4:
+		var angle:=atan2(at.x,-at.z)
+		return fposmod(angle if route==4 else -angle,TAU)*lane_radius(route)
 	match route:
 		0: return 500-at.z
 		1: return at.z+590
@@ -197,7 +209,7 @@ func restore(saved:Array, saved_speeds:Array, truck:Node3D, bike:Node3D, foot:Ve
 		var distance:=projected(route,foot)+([25.0,66.0,-54.0,-93.0,116.0,-138.0][i] as float)
 		var active:=distance>0 and distance<SPAN and absf(foot.x)<175
 		if i<saved.size() and i<trips.size():
-			route=clampi(int(trips[i]),0,3)
+			route=clampi(int(trips[i]),0,5)
 			active=int(trips[i])>=0
 			distance=float(saved[i])
 		elif i<saved.size():
@@ -247,10 +259,12 @@ func populate(dt:float,focus:Vector3,camera:Camera3D,truck:Node3D,bike:Node3D) -
 			continue
 		cursor+=1
 		for attempt in 24:
-			var route:=(cursor+attempt)%4
+			var route:=(cursor+attempt)%6
 			var offset:=54.0+fposmod(cursor*17.0+attempt*13.0,77.0)
-			var d:=projected(route,focus)+offset*(1 if (attempt/4+cursor)%2 else -1)
-			if d<6 or d>trip_length(route)-12:
+			var d:=projected(route,focus)+offset*(1 if (attempt/6+cursor)%2 else -1)
+			if route>=4:
+				d=fposmod(d,trip_length(route))
+			elif d<6 or d>trip_length(route)-12:
 				continue
 			var at:=point_on(route,d)
 			at.y=world.Hills.height(at)
@@ -267,7 +281,7 @@ func populate(dt:float,focus:Vector3,camera:Camera3D,truck:Node3D,bike:Node3D) -
 				continue
 			routes[i]=route
 			distances[i]=d
-			speeds[i]=7 if route>=2 else 10
+			speeds[i]=7 if route in [2,3] else 10
 			place(i)
 			cars[i].show()
 			return
@@ -304,10 +318,12 @@ func advance(dt: float, truck: Node3D, bike: Node3D, foot: Vector3, walking: boo
 		if not cars[i].visible:
 			continue
 		var route:=routes[i]
-		var target := (7.5 if route>=2 else 11.0)+i%3
+		var target := (7.5 if route in [2,3] else 11.0)+i%3
 		for other in cars.size():
-			if other!=i and cars[other].visible and routes[other]==route and distances[other]>distances[i] and distances[other]-distances[i]<12:
-				target=0
+			if other==i or not cars[other].visible or routes[other]!=route: continue
+			var gap:=distances[other]-distances[i]
+			if route>=4: gap=fposmod(gap,trip_length(route))
+			if gap>0 and gap<12: target=0
 		for offset in [2.4,4.0,6.0,8.0,10.0,12.0]:
 			var point := point_on(route,distances[i]+float(offset))
 			point.y=cars[i].position.y
@@ -320,7 +336,9 @@ func advance(dt: float, truck: Node3D, bike: Node3D, foot: Vector3, walking: boo
 				break
 		speeds[i] = move_toward(speeds[i],target,dt*(12.0 if target==0 else 2.8))
 		distances[i]+=speeds[i]*dt
-		if distances[i]>=trip_length(route):
+		if route>=4:
+			distances[i]=fposmod(distances[i],trip_length(route))
+		elif distances[i]>=trip_length(route):
 			distances[i]=trip_length(route)
 			speeds[i]=0
 			place(i)

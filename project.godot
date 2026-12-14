@@ -11,10 +11,10 @@ config_version=5
 [application]
 
 config/name="Rusty Pickup Simulator"
-config/version="0.17.0"
+config/version="0.18.0"
 run/main_scene="res://main.tscn"
-run/max_fps=165
 config/features=PackedStringArray("4.4")
+run/max_fps=165
 
 [display]
 

@@ -36,7 +36,7 @@ func build(world) -> void:
 	drops.custom_aabb=AABB(Vector3(-12.1,-6.1,-12.1),Vector3(24.2,12.2,24.2))
 	drops.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	snow_mat.shader=preload("res://assets/snowfall.gdshader")
-	for site in [[world.GARAGE,6.35,7.25],[world.store.position,6.35,5.2],[world.Sites.POST,5.4,4.0],[world.Sites.WATER,5.4,4.0],[world.GAS,5.05,5.55]]:
+	for site in [[world.GARAGE,6.35,7.25],[world.store.position,6.35,5.2],[world.Sites.POST,5.4,4.0],[world.Sites.WATER,5.4,4.0],[world.GAS,5.05,5.55],[world.Hills.EAST_GAS,5.05,5.55]]:
 		var centre: Vector3=site[0]
 		roofs.append(Vector4(centre.x,centre.z,site[1],site[2]))
 	snow_mat.set_shader_parameter("roofs",roofs)

@@ -349,6 +349,7 @@ func update_camera(dt := 1.0/60.0) -> void:
 		camera.rotation = Vector3(pitch, yaw, 0)
 	hands.transform=camera.transform
 	follow.position_camera(self,dt)
+	truck.mirrors.update(camera,dt)
 
 func seat() -> void:
 	if riding:
@@ -565,7 +566,9 @@ func choose_target() -> void:
 		set_target("shop", -1, "Запчасти и сервис")
 	if target.is_empty() and hunter.position.distance_to(shop.bench_marker.slide(Vector3.UP)) < 2.05:
 		set_target("upgrade", -1, "Установка тюнинга")
-	if target.is_empty() and hunter.position.distance_to(World.GAS) < 3.2:
+	if target.is_empty() and hunter.position.distance_to(World.Hills.WEST_SERVICE)<3.2:
+		set_target("service",-1,"Сервис «Запад»")
+	if target.is_empty() and hunter.position.distance_to(nearest_station()) < 3.2:
 		set_target("station", -1, "Колонка АИ-92")
 	if target.is_empty():
 		for location in [["post",World.Sites.POST],["water",World.Sites.WATER]]:
@@ -628,6 +631,7 @@ func interact() -> void:
 		"relay": menu("relay")
 		"story": menu("story")
 		"station": menu("station")
+		"service": menu("service")
 		"depot": menu("depot")
 		"shop": menu("shop")
 		"checkout": menu("checkout")
@@ -903,8 +907,15 @@ func advance_stage() -> void:
 		end_contract()
 		hud.toast("Заказ выполнен • +$%d" % reward)
 
+func nearest_station() -> Vector3:
+	return World.Hills.EAST_GAS if hunter.position.distance_to(World.Hills.EAST_GAS)<hunter.position.distance_to(World.GAS) else World.GAS
+
+func at_service() -> bool:
+	var west:=hunter.position.distance_to(World.Hills.WEST_SERVICE)<3.2
+	return truck.position.distance_to(World.Hills.WEST_SERVICE if west else World.SHOP)<13
+
 func can_refuel() -> bool:
-	return not driving and not riding and not ignition and crank_left == 0 and absf(truck.speed) < 0.1 and hunter.position.distance_to(World.GAS) < 3.2 and truck.position.distance_to(World.GAS) <= 7.0
+	return not driving and not riding and not ignition and crank_left == 0 and absf(truck.speed) < 0.1 and hunter.position.distance_to(nearest_station()) < 3.2 and truck.position.distance_to(nearest_station()) <= 7.0
 
 func fuel_amount(litres: float) -> float:
 	return clampf(litres, 0, 24.0 - fuel)
@@ -941,15 +952,15 @@ func fit(id: int) -> bool:
 
 func update_hud() -> void:
 	var position_on_map := truck.position if driving else (moped.position if riding else hunter.position)
-	var area := "ОКРУГ СОСНОВЫЙ КРАЙ"
-	for landmark in [[World.GARAGE, "РАЙОННЫЙ ГАРАЖ"], [World.DEPOT, "СКЛАД ПЕРЕВОЗОК"], [World.SHOP, "МАГАЗИН И СЕРВИС"], [World.GAS, "АЗС «СЕВЕР»"], [World.Sites.POST,"СЕЛЬСКАЯ ПОЧТА"], [World.Sites.WATER,"НАСОСНАЯ № 2"]]:
+	var area := "КОЛЬЦЕВАЯ ДОРОГА" if absf(World.Hills.radius(position_on_map)-World.Hills.RING)<10 else "ОКРУГ СОСНОВЫЙ КРАЙ"
+	for landmark in [[World.Hills.EAST_GAS,"АЗС «ВОСТОК»"],[World.Hills.WEST_SERVICE,"СЕРВИС «ЗАПАД»"],[World.GARAGE, "РАЙОННЫЙ ГАРАЖ"], [World.DEPOT, "СКЛАД ПЕРЕВОЗОК"], [World.SHOP, "МАГАЗИН И СЕРВИС"], [World.GAS, "АЗС «СЕВЕР»"], [World.Sites.POST,"СЕЛЬСКАЯ ПОЧТА"], [World.Sites.WATER,"НАСОСНАЯ № 2"]]:
 		if position_on_map.distance_to(landmark[0]) < 22:
 			area = landmark[1]
 	if World.Hills.ridge_height(position_on_map) > 0.1:
 		area = "СОСНОВЫЙ ГРЕБЕНЬ"
 	var surface := "снежная целина"
 	if World.Hills.asphalt(position_on_map):
-		surface="заснеженная обочина" if absf(position_on_map.x)>4.4 else "расчищенная дорога"
+		surface="заснеженная обочина" if World.Hills.lane_offset(position_on_map)>4.4 else "расчищенная дорога"
 	elif World.Hills.dirt_lane(position_on_map):
 		surface="укатанный снег"
 	elif World.Hills.concrete_pad(position_on_map):
@@ -1031,6 +1042,7 @@ func update_hud() -> void:
 
 func menu(which: String) -> void:
 	var captions := {"privacy":"Личное время","cab":"Районное такси","relay":relay.TITLE,"guide":"Сборка двигателя", "story": story.TITLE, "main": "Rusty Pickup Simulator", "pause": "Пауза", "confirm": "Начать заново?", "post":"Сельская почта", "water":"Насосная № 2", "depot": "Доска заказов", "shop": "Автозапчасти", "parts":"Комплекты тюнинга", "fluids":"Масла и жидкости", "supplies":"Дорожные товары", "checkout":"Касса", "service":"Сервис", "upgrade": "Верстак тюнинга", "map": "Карта округа", "journal": "Журнал", "inventory": "Инвентарь", "settings": "Настройки", "station": "АЗС «Север»"}
+	if which=="station" and nearest_station()==World.Hills.EAST_GAS: captions["station"]="АЗС «Восток»"
 	hud.open(which, captions[which])
 	weather.patter.stop()
 	weather.update_in=0.0
@@ -1110,7 +1122,7 @@ func menu(which: String) -> void:
 			store_page(which)
 		"service":
 			hud.paragraph("Баланс $%d • Состояние пикапа %d%%" % [money,roundi((1-wear)*100)])
-			var near := truck.position.distance_to(World.SHOP) < 13
+			var near := at_service()
 			hud.button("Бензин • до 24 л за $60", func(): service(false), not near or money < 60 or fuel >= 23.9)
 			hud.button("Ремонт • $90", func(): service(true), not near or money < 90 or wear < 0.01)
 			hud.button("Пополнить гаражные канистры • $45", refill_canisters, money < 45 or shop.canisters.min() >= 100)
@@ -1232,7 +1244,7 @@ func use_supply(kind: String) -> void:
 		hud.toast("Дождитесь окончания действия" if not life.active.is_empty() else "Предмет закончился")
 
 func service(repair: bool) -> void:
-	if truck.position.distance_to(World.SHOP) >= 13:
+	if not at_service():
 		return
 	if repair and money >= 90 and wear >= 0.01:
 		money -= 90
@@ -1242,7 +1254,7 @@ func service(repair: bool) -> void:
 		money -= 60
 		fuel = 24
 	save_game()
-	menu("shop")
+	menu("service" if hunter.position.distance_to(World.Hills.WEST_SERVICE)<3.2 else "shop")
 
 func refill_canisters() -> void:
 	if money < 45 or shop.canisters.min() >= 100:
@@ -1251,7 +1263,7 @@ func refill_canisters() -> void:
 	shop.canisters.fill(100.0)
 	shop.refresh()
 	save_game()
-	menu("shop")
+	menu("service" if hunter.position.distance_to(World.Hills.WEST_SERVICE)<3.2 else "shop")
 
 func restore_body() -> void:
 	if ignition or crank_left > 0 or truck.position.distance_to(World.GARAGE) > 8 or money < 150:
@@ -1443,7 +1455,7 @@ func load_game() -> bool:
 	var saved_items: Array = data.get("items", [])
 	for i in items.size():
 		var home: Vector3 = shop.item_homes[items[i]]
-		items[i].position = unpack(saved_items[i], home) if i < saved_items.size() else home
+		items[i].position = World.Hills.within_county(unpack(saved_items[i], home)) if i < saved_items.size() else home
 		if not items[i].position.is_equal_approx(home):
 			items[i].position.y = World.Hills.height(items[i].position) + (0.18 if items[i] in shop.fluids else 0.09)
 	shop.held = clampi(int(data.get("held", -1)), -5, Workshop.PARTS.size() - 1)
@@ -1453,7 +1465,7 @@ func load_game() -> bool:
 	props.goodbye = 0
 	repair_time = 0
 	truck.paint(Color("#4b6955") if installed[5] else Pickup.PAINT)
-	truck.position = unpack(data.get("truck", []), World.GARAGE)
+	truck.position = World.Hills.within_county(unpack(data.get("truck", []), World.GARAGE))
 	truck.rotation = Vector3(0,data.get("truck_yaw", PI / 2),0)
 	var tilt = data.get("body_tilt",[])
 	if tilt is Array and tilt.size()==2 and absf(truck.position.y-World.Hills.height(truck.position))<3:
@@ -1465,7 +1477,7 @@ func load_game() -> bool:
 	last_gate_position = truck.position
 	truck.speed = 0
 	truck.hood.rotation.x = 1.13 if data.get("hood", false) else 0
-	hunter.position = unpack(data.get("player", []), START)
+	hunter.position = World.Hills.within_county(unpack(data.get("player", []), START))
 	hunter.position.y = World.Hills.height(hunter.position)
 	yaw = data.get("yaw", 0)
 	pitch = data.get("pitch", 0)
@@ -1474,12 +1486,12 @@ func load_game() -> bool:
 	tracks.reset()
 	var pin=data.get("waypoint",[])
 	waypoint=unpack(pin,Vector3.INF) if pin is Array else Vector3.INF
-	if not waypoint.is_finite() or maxf(absf(waypoint.x),absf(waypoint.z))>1480:
+	if not waypoint.is_finite() or World.Hills.radius(waypoint)>World.Hills.COUNTY_RADIUS:
 		waypoint=Vector3.INF
 	waypoint_name=str(data.get("waypoint_name","Моя метка")).left(22) if waypoint.is_finite() else ""
 	gear=1
 	clutch=1.0
-	moped.position = unpack(data.get("moped", []), Moped.START)
+	moped.position = World.Hills.within_county(unpack(data.get("moped", []), Moped.START))
 	moped.rotation.y = data.get("moped_yaw", PI / 2)
 	World.Hills.park_on_ground(moped,0.82)
 	moped.beam.visible = data.get("moped_light", false)

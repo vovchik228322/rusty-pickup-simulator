@@ -6,7 +6,7 @@ uniform float daylight = 1.0;
 uniform vec3 focus;
 uniform vec3 pickup;
 uniform float heading;
-uniform vec4 roofs[5];
+uniform vec4 roofs[6];
 varying float strength;
 varying float shape;
 void vertex() {
@@ -19,8 +19,8 @@ void vertex() {
 	vec3 centre = focus + mod(seed * span + drift - focus + span * 0.5, span) - span * 0.5;
 	float distance_to_eye = length(centre - focus);
 	strength = snowfall * smoothstep(0.35, 0.9, distance_to_eye) * (1.0 - smoothstep(8.0, 11.6, distance_to_eye));
-	for (int i=0; i<5; i++) {
-		if (all(lessThan(abs(centre.xz - roofs[i].xy), roofs[i].zw)) && centre.y < (i==4 ? 4.65 : 3.9)) strength=0.0;
+	for (int i=0; i<6; i++) {
+		if (all(lessThan(abs(centre.xz - roofs[i].xy), roofs[i].zw)) && centre.y < (i>=4 ? 4.65 : 3.9)) strength=0.0;
 	}
 	vec2 rel = centre.xz - pickup.xz;
 	vec2 cab = vec2(dot(rel,vec2(cos(heading),-sin(heading))), dot(rel,vec2(sin(heading),cos(heading))));

@@ -90,7 +90,7 @@ func solid(at: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
 func blocked(at: Vector3, radius: float) -> bool:
 	if traffic.is_inside_tree() and traffic.blocked(at,radius):
 		return true
-	if absf(at.x) > 1480 or absf(at.z) > 1480:
+	if Hills.radius(at)>Hills.COUNTY_RADIUS:
 		return true
 	for person in people:
 		if Vector2(person.position.x-at.x,person.position.z-at.z).length_squared() < pow(radius+0.29,2):
@@ -126,8 +126,8 @@ func pickup_contact(at: Vector3, radius: float, bike: Node3D) -> Dictionary:
 		var delta := (at-person.position).slide(Vector3.UP)
 		if delta.length_squared()<pow(radius+0.29,2):
 			return {"normal":delta.normalized(),"velocity":Vector3.ZERO}
-	if absf(at.x)>1480 or absf(at.z)>1480:
-		return {"normal":Vector3(-signf(at.x),0,0) if absf(at.x)>1480 else Vector3(0,0,-signf(at.z)),"velocity":Vector3.ZERO}
+	if Hills.radius(at)>Hills.COUNTY_RADIUS:
+		return {"normal":-at.slide(Vector3.UP).normalized(),"velocity":Vector3.ZERO}
 	return {}
 
 # Window trim and glazing are scenery. The supporting wall supplies the collision.
@@ -188,46 +188,46 @@ func building(at: Vector3, name_text: String, color: Color) -> void:
 	if not name_text.is_empty():
 		placard(details,Vector3(0,3.25,4.61),name_text,0.019)
 
-func gas_station() -> void:
+func gas_station(site:Vector3, station_name:String) -> void:
 	var teal := Color("#21675d")
 	var cream := Color("#eadbb7")
 	var red := Color("#bc4c35")
-	box(self, GAS + Vector3(-2, -0.035, 0), Vector3(21, 0.1, 21), Color("#797873"))
+	box(self, site + Vector3(-2, -0.035, 0), Vector3(21, 0.1, 21), Color("#797873"))
 	for x in [-4.3,4.3]:
-		box(self, GAS + Vector3(x,0.023,0), Vector3(0.08,0.014,8.5), cream)
-		box(self, GAS + Vector3(x*0.65,4.42,0), Vector3(0.16,0.04,3.8), Color("#fff3c9"))
-	solid(GAS + Vector3(9,1.35,-4), Vector3(5,2.7,4.6), cream)
-	box(self, GAS + Vector3(9,2.78,-4), Vector3(5.4,0.20,5), teal)
-	facade_window(self,GAS + Vector3(6.50,1.54,-4.65),2.3,0.95,-PI/2)
-	box(self, GAS + Vector3(6.31,1.01,-4.65), Vector3(0.36,0.09,2.5), red)
-	placard(self, GAS + Vector3(6.46,2.29,-4.65), "КАССА", 0.006, -PI/2)
+		box(self, site + Vector3(x,0.023,0), Vector3(0.08,0.014,8.5), cream)
+		box(self, site + Vector3(x*0.65,4.42,0), Vector3(0.16,0.04,3.8), Color("#fff3c9"))
+	solid(site + Vector3(9,1.35,-4), Vector3(5,2.7,4.6), cream)
+	box(self, site + Vector3(9,2.78,-4), Vector3(5.4,0.20,5), teal)
+	facade_window(self,site + Vector3(6.50,1.54,-4.65),2.3,0.95,-PI/2)
+	box(self, site + Vector3(6.31,1.01,-4.65), Vector3(0.36,0.09,2.5), red)
+	placard(self, site + Vector3(6.46,2.29,-4.65), "КАССА", 0.006, -PI/2)
 	for z in [-3.6, 3.6]:
-		solid(GAS + Vector3(0, 2.3, z), Vector3(0.26, 4.6, 0.26), teal)
-		box(self, GAS + Vector3(0, 0.35, z), Vector3(0.35, 0.7, 0.35), cream)
-	box(self, GAS + Vector3(0, 4.6, 0), Vector3(10, 0.32, 11), cream)
-	box(self, GAS + Vector3(0, 4.86, 0), Vector3(10.12, 0.22, 11.12), teal)
-	box(self,GAS+Vector3(0,5.01,0),Vector3(10.21,0.10,11.21),Color("#dce4e5"))
+		solid(site + Vector3(0, 2.3, z), Vector3(0.26, 4.6, 0.26), teal)
+		box(self, site + Vector3(0, 0.35, z), Vector3(0.35, 0.7, 0.35), cream)
+	box(self, site + Vector3(0, 4.6, 0), Vector3(10, 0.32, 11), cream)
+	box(self, site + Vector3(0, 4.86, 0), Vector3(10.12, 0.22, 11.12), teal)
+	box(self,site+Vector3(0,5.01,0),Vector3(10.21,0.10,11.21),Color("#dce4e5"))
 	for z in [-1, 1]:
-		placard(self, GAS + Vector3(0, 4.63, z * 5.57), "СЕВЕР   /   ТОПЛИВО", 0.008, PI if z < 0 else 0.0)
-	solid(GAS + Vector3(0, 0.09, 0), Vector3(1.45, 0.18, 5), Color("#afa893"))
-	solid(GAS + Vector3(0, 0.72, 0), Vector3(0.68, 1.1, 0.92), red)
-	solid(GAS + Vector3(0, 1.64, 0), Vector3(0.73, 0.84, 1.04), cream)
+		placard(self, site + Vector3(0, 4.63, z * 5.57), station_name+"   /   ТОПЛИВО", 0.008, PI if z < 0 else 0.0)
+	solid(site + Vector3(0, 0.09, 0), Vector3(1.45, 0.18, 5), Color("#afa893"))
+	solid(site + Vector3(0, 0.72, 0), Vector3(0.68, 1.1, 0.92), red)
+	solid(site + Vector3(0, 1.64, 0), Vector3(0.73, 0.84, 1.04), cream)
 	for side in [-1, 1]:
-		box(self, GAS + Vector3(side * 0.38, 1.68, 0), Vector3(0.025, 0.45, 0.83), Color("#253a37"))
-		placard(self, GAS + Vector3(side * 0.405, 1.7, 0), "АИ–92\n$%d / л" % GAS_PRICE, 0.0044, side * PI / 2)
+		box(self, site + Vector3(side * 0.38, 1.68, 0), Vector3(0.025, 0.45, 0.83), Color("#253a37"))
+		placard(self, site + Vector3(side * 0.405, 1.7, 0), "АИ–92\n$%d / л" % GAS_PRICE, 0.0044, side * PI / 2)
 	var hose := [Vector3(0,1.71,0.51), Vector3(0,1.28,0.76), Vector3(0,0.52,0.86), Vector3(0,0.41,0.7), Vector3(0.26,0.53,0.59), Vector3(0.3,1.20,0.51)]
 	for i in range(1, hose.size()):
 		var end: Vector3 = hose[i]
 		var start: Vector3 = hose[i-1]
-		var rubber := cylinder(self, GAS + (start + end)/2, 0.027, 0.027, start.distance_to(end), Color("#282b29"))
+		var rubber := cylinder(self, site + (start + end)/2, 0.027, 0.027, start.distance_to(end), Color("#282b29"))
 		rubber.quaternion = Quaternion(Vector3.UP, (end-start).normalized())
-	box(self, GAS + Vector3(0.3,1.29,0.52), Vector3(0.11,0.24,0.075), teal)
-	solid(GAS + Vector3(-9, 1.7, 8), Vector3(0.22, 3.4, 0.22), teal)
-	box(self, GAS + Vector3(-9, 3.25, 8), Vector3(2.5, 1.45, 0.30), teal)
+	box(self, site + Vector3(0.3,1.29,0.52), Vector3(0.11,0.24,0.075), teal)
+	solid(site + Vector3(-9, 1.7, 8), Vector3(0.22, 3.4, 0.22), teal)
+	box(self, site + Vector3(-9, 3.25, 8), Vector3(2.5, 1.45, 0.30), teal)
 	for side in [-1, 1]:
-		placard(self, GAS + Vector3(-9, 3.25, 8 + side * 0.17), "АЗС  СЕВЕР\nАИ–92   $%d" % GAS_PRICE, 0.009, PI if side < 0 else 0.0)
+		placard(self, site + Vector3(-9, 3.25, 8 + side * 0.17), "АЗС  %s\nАИ–92   $%d" % [station_name,GAS_PRICE], 0.009, PI if side < 0 else 0.0)
 	var lamp := OmniLight3D.new()
-	lamp.position = GAS + Vector3(0,4.35,0)
+	lamp.position = site + Vector3(0,4.35,0)
 	lamp.light_color = Color("#ffedce")
 	lamp.omni_range = 9
 	add_child(lamp)
@@ -264,11 +264,6 @@ func build() -> void:
 	add_child(sites)
 	sites.build(self)
 	sites.set_daylight(last_light)
-	for x in [-4.6, 4.6]:
-		box(self, Vector3(x, 0.006, -42), Vector3(0.10, 0.012, 1120), Color("#b4b1a1"))
-		box(self, Vector3(x * 1.22, -0.035, -42), Vector3(1.48, 0.022, 1120), Color("#827966"))
-	for i in range(-38, 31):
-		box(self, Vector3(0, 0.015, i * 16), Vector3(0.13, 0.013, 5), Color("#d0b277"))
 	for p in [GARAGE, DEPOT, SHOP] + STOPS:
 		if p.z != ROAD_Z:
 			var start_x := signf(p.x) * 4.95
@@ -303,7 +298,8 @@ func build() -> void:
 		box(self, GARAGE + Vector3(x * 1.35, 0.026, 0.10), Vector3(0.06, 0.008, 5.65), Color("#b3a583"))
 	for i in 5:
 		box(self, GARAGE + Vector3(3.55 + (i % 3) * 0.65, 0.25 + (i / 3) * 0.45, -5.84), Vector3(0.6, 0.49, 0.58), Color("#9b7a56").darkened((i % 3) * 0.08))
-	gas_station()
+	gas_station(GAS,"СЕВЕР")
+	gas_station(Hills.EAST_GAS,"ВОСТОК")
 	building(DEPOT + Vector3(0, 0, -8), "ПЕРЕВОЗКИ", Color("#ba9d6f"))
 	add_child(store)
 	store.build(self,SHOP+Vector3(0,0,-8))
@@ -364,6 +360,8 @@ func build() -> void:
 			p = Vector3(rng.randf_range(24, 114) * side, 0, rng.randf_range(-575, 240))
 			if Hills.RELAY_YARD.grow(2.0).has_point(Vector2(p.x,p.z)) or blocked(p, 2.9) or (p.x > 0 and p.z > -320 and p.z < 65):
 				continue
+		if absf(Hills.radius(p)-Hills.RING)<13 or absf(p.z-Hills.WEST_Z)<13 or p.distance_to(Hills.EAST_GAS)<37 or p.distance_to(Hills.WEST_SERVICE)<37:
+			continue
 		if absf(p.x) < (23 if forest_edge else 105) or absf(p.z - ROAD_Z) < 21 or (p.x > 245 and p.x < 455 and p.z > -490 and p.z < -340):
 			continue
 		p.y = Hills.height(p)
@@ -425,7 +423,7 @@ func add_grass() -> void:
 		for i in 180:
 			var p := Vector3(rng.randf_range(6.6,64)*(1 if i%2 else -1),-0.045,z+rng.randf()*20)
 			p.y += Hills.height(p)
-			var clear := absf(p.z-ROAD_Z)>5
+			var clear := absf(p.z-ROAD_Z)>5 and not Hills.on_west(p)
 			for site in [GARAGE,DEPOT,SHOP,GAS]+STOPS:
 				if absf(p.z-site.z)<10 and absf(p.x)<absf(site.x)+8:
 					clear = false

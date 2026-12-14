@@ -42,5 +42,9 @@ const LIST := [
 	{"name": "Фланцы для водокачки", "kind": "flanges", "office": "water", "reward": 1390, "route": [
 		[World.STOPS[2], "Причал • загрузить ящик фланцев", false, false],
 		[Sites.DOCK, "Насосная • выгрузить фланцы во дворе", false, true],
-		[Sites.PRESS, "Почта • заверить накладную", true, false, "stamp"]]}
+		[Sites.PRESS, "Почта • заверить накладную", true, false, "stamp"]]},
+	{"name": "Кольцевой рейс • шины и фильтры", "reward": 2450, "route": [
+		[World.Hills.WEST_SERVICE+Vector3(4,0,2), "Сервис «Запад» • сдать шины", false, true],
+		[World.Hills.EAST_GAS+Vector3(-4,0,1), "АЗС «Восток» • выгрузить фильтры", false, true],
+		[World.DEPOT, "Склад • сдать накладную", false, false]]}
 ]

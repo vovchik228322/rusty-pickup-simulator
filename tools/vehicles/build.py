@@ -118,7 +118,9 @@ def make_pickup():
         for z in [-.78,.7]:
             top_z=-.50 if z<0 else .646
             body.path([(side*.91,1.32,z),(side*.846,1.96,top_z)],.051,paint,8)
-        panel.path([(side*.903,1.333,-.38),(side*.85,1.925,-.34)],.016,steel,8)
+        # Keep the driver's sight lines to both side mirrors clear.
+        divider=-.445 if side<0 else -.252
+        panel.path([(side*.903,1.333,divider),(side*.85,1.925,divider+.04)],.016,steel,8)
         panel.quad([(side*.908,1.335,-.72),(side*.908,1.335,.65),(side*.848,1.917,.62),(side*.848,1.917,-.47)],glass)
         panel.path([(side*.938,1.41,-.54),(side*1.07,1.42,-.57),(side*1.104,1.51,-.57)],.024,steel)
         panel.box((side*1.11,1.54,-.58),(.209,.153,.089),black,.029)
@@ -381,4 +383,5 @@ def make_moped():
 
 if '--moped-only' not in sys.argv:
     make_pickup()
-make_moped()
+if '--pickup-only' not in sys.argv:
+    make_moped()

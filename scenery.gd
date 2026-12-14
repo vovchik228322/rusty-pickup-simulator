@@ -75,7 +75,7 @@ func horizon(world) -> void:
 		for i in 192:
 			var a := TAU*i/192.0
 			var axis := Vector2(cos(a),sin(a))
-			var foothill := 1530.0/maxf(absf(axis.x),absf(axis.y))
+			var foothill := 1465.0
 			var radius := foothill+row*88.0
 			var contour := noise.get_noise_2d(axis.x*1450+row*19,axis.y*1450+row*63)
 			var elevation: float = [-34,44,115,179,128,175][row]

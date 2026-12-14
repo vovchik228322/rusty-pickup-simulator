@@ -2,12 +2,19 @@ extends RefCounted
 
 const ROAD_Z := -347.0
 
+const RING:=720.0
+const PERIMETER:=TAU*RING
+const COUNTY_RADIUS:=1480.0
+const WEST_Z:=10.0
+const EAST_X:=631.0
+const EAST_GAS:=Vector3(737,0,0)
+const WEST_SERVICE:=Vector3(-737,0,10)
 const TILE_CELLS := 48
 const HALF_MAP := 1500
 # Graded rectangles include forecourts, roadside stops, the village, and the lake basin.
 const RELAY_YARD:=Rect2(-80,-469,51,38)
 const CLEARINGS := [
-	RELAY_YARD,
+	RELAY_YARD,Rect2(710,-30,54,60),Rect2(-766,-24,60,66),
 	Rect2(-8,-5,40,31), Rect2(21,29,30,26), Rect2(0,-71,30,34),
 	Rect2(26,-128,61,80), Rect2(-31,-144,33,32), Rect2(1,-207,32,31),
 	Rect2(-11,-315,10,14), Rect2(0,-288,30,33), Rect2(-32,-470,33,32),
@@ -33,17 +40,45 @@ static func rect_distance(x: float, z: float, rect: Rect2) -> float:
 	var dz := maxf(maxf(rect.position.y-z, z-rect.end.y),0)
 	return sqrt(dx*dx+dz*dz)
 
+static func radius(at:Vector3) -> float:
+	return Vector2(at.x,at.z).length()
+
+static func within_county(at:Vector3) -> Vector3:
+	var d:=radius(at)
+	if d<=COUNTY_RADIUS: return at
+	var f:=(COUNTY_RADIUS-5)/d
+	return Vector3(at.x*f,at.y,at.z*f)
+
+# Clockwise from the northern junction. Positive lateral offsets face out.
+static func circuit(angle:float, offset:=0.0) -> Vector3:
+	return Vector3(sin(angle),0,-cos(angle))*(RING+offset)
+
+static func on_main(at:Vector3) -> bool:
+	return absf(at.x)<=5 and absf(at.z)<=RING
+
+static func on_west(at:Vector3) -> bool:
+	return at.x<=0 and at.x>=-RING and absf(at.z-WEST_Z)<=5
+
+static func lane_offset(at:Vector3) -> float:
+	var offset:=absf(radius(at)-RING)
+	if on_main(at): offset=minf(offset,absf(at.x))
+	if on_west(at): offset=minf(offset,absf(at.z-WEST_Z))
+	return offset
+
 static func asphalt(at: Vector3) -> bool:
-	return absf(at.x) <= 5 and at.z >= -602 and at.z <= 518
+	return lane_offset(at)<=5.0
 
 static func concrete_pad(at:Vector3) -> bool:
-	return (absf(at.x-19)<6.5 and absf(at.z-10)<7.0) or (absf(at.x-15)<10.5 and absf(at.z+192)<10.5)
+	return (absf(at.x-735)<10.5 and absf(at.z)<10.5) or (absf(at.x+737)<12 and absf(at.z-10)<11) or (absf(at.x-19)<6.5 and absf(at.z-10)<7.0) or (absf(at.x-15)<10.5 and absf(at.z+192)<10.5)
 
 static func dirt_lane(at: Vector3) -> bool:
-	return at.x >= 0 and at.x <= 299 and absf(at.z-ROAD_Z) <= 3.5
+	return at.x >= 0 and at.x <= EAST_X and absf(at.z-ROAD_Z) <= 3.5
 
 static func field_weight(at: Vector3) -> float:
-	var clearance := minf(rect_distance(at.x,at.z,Rect2(-7,-604,14,1124)),rect_distance(at.x,at.z,Rect2(0,ROAD_Z-5,300,10)))
+	var clearance := minf(rect_distance(at.x,at.z,Rect2(-7,-RING,14,2*RING)),rect_distance(at.x,at.z,Rect2(0,ROAD_Z-5,EAST_X,10)))
+	# Every corner of a coarse 15 m terrain cell under the carriageway must be graded.
+	clearance=minf(clearance,absf(radius(at)-RING)-27.0)
+	clearance=minf(clearance,rect_distance(at.x,at.z,Rect2(-RING,WEST_Z-7,RING,14)))
 	for pad in CLEARINGS:
 		if clearance <= 0:
 			return 0
@@ -66,8 +101,8 @@ static func axis_grid(fine_min: int, fine_max: int, seams: Array) -> PackedFloat
 static func initialize_grid() -> void:
 	if not elevations.is_empty():
 		return
-	xs = axis_grid(-360,510,[-5,5,85,299])
-	zs = axis_grid(-690,240,[-602,518,ROAD_Z-3.5,ROAD_Z+3.5])
+	xs = axis_grid(-360,510,[-RING,-5,5,85,299,EAST_X])
+	zs = axis_grid(-690,240,[-RING,RING,WEST_Z-5,WEST_Z+5,ROAD_Z-3.5,ROAD_Z+3.5])
 	var noise := FastNoiseLite.new()
 	noise.seed = 7951
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
@@ -92,6 +127,7 @@ static func initialize_grid() -> void:
 				relief -= 3.8*(1.0-smoothstep(0.02,0.28,drainage))
 				relief += (0.25+0.75*hummocks)*(0.67*ruts + 0.61*noise.get_noise_2d(x/8,z/9))
 				y += weight*relief
+			y+=smoothstep(COUNTY_RADIUS-95,COUNTY_RADIUS+25,radius(p))*60.0
 			elevations[j*xs.size()+i] = y
 
 # Barycentric interpolation uses the same diagonal as the rendered and collidable triangles.
@@ -196,7 +232,7 @@ static func build_tile(world, x0: int, z0: int, materials: Array) -> void:
 			normals.append(Vector3(-gx,1,-gz).normalized())
 			if i+1 < cols and j+1 < rows:
 				var center := Vector3((p.x+xs[x+1])*0.5,0,(p.z+zs[z+1])*0.5)
-				var surface := 1 if asphalt(center) else (2 if dirt_lane(center) else 0)
+				var surface := 1 if on_main(center) or on_west(center) else (2 if dirt_lane(center) else 0)
 				var a := j*cols+i
 				indices[surface].append_array(PackedInt32Array([a,a+1,a+cols+1,a,a+cols+1,a+cols]))
 	var mesh := ArrayMesh.new()
@@ -224,6 +260,9 @@ static func build(world) -> void:
 	lane.set_shader_parameter("center_z",ROAD_Z)
 	var asphalt_material: ShaderMaterial = world.road_material
 	asphalt_material.shader = preload("res://assets/county_asphalt.gdshader")
+	asphalt_material.set_shader_parameter("ring",RING)
+	asphalt_material.set_shader_parameter("west",WEST_Z)
+	asphalt_material.set_shader_parameter("pier",ROAD_Z)
 	asphalt_material.set_shader_parameter("aggregate",preload("res://assets/materials/asphalt.jpg"))
 	asphalt_material.set_shader_parameter("aggregate_normal",preload("res://assets/materials/asphalt_n.png"))
 	asphalt_material.set_shader_parameter("response",preload("res://assets/materials/surface_response.jpg"))
@@ -232,6 +271,7 @@ static func build(world) -> void:
 	for j in range(0,zs.size()-1,TILE_CELLS):
 		for i in range(0,xs.size()-1,TILE_CELLS):
 			build_tile(world,i,j,materials)
+	preload("res://ring_road.gd").build(world)
 	for x in range(36,236,16):
 		for edge in [-1,1]:
 			var p := Vector3(x,0,ROAD_Z+edge*4.3)
