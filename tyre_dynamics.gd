@@ -22,7 +22,7 @@ func reset() -> void:
 	wheel_angle=0
 	rear_locked=false
 
-func coefficient(p:Vector3, wet:float, tyre:float) -> float:
+static func coefficient(p:Vector3, wet:float, tyre:float) -> float:
 	if Hills.asphalt(p):
 		var shoulder:=smoothstep(3.92,5.0,absf(p.x))
 		return lerpf(lerpf(0.98,0.70,wet),lerpf(0.66,0.50,wet)+tyre*0.10,shoulder)
@@ -33,9 +33,13 @@ func coefficient(p:Vector3, wet:float, tyre:float) -> float:
 	return lerpf(0.67,0.44,wet)+tyre*0.17
 
 func axle_limit(center:Vector3, offset:Vector3, wet:float, tyre:float, normal:float, hits:PackedFloat32Array, first:int) -> float:
-	var left:=coefficient(center-offset,wet,tyre)*hits[first]
-	var right:=coefficient(center+offset,wet,tyre)*hits[first+1]
-	return 0.5*(left+right)*normal
+	# Axle transfer already sets normal. Split it by spring load and reduce
+	# contact on crests rather than counting a nearly airborne tyre as fully loaded.
+	var left:=hits[first]
+	var right:=hits[first+1]
+	var total:=left+right
+	var weighted:=coefficient(center-offset,wet,tyre)*left+coefficient(center+offset,wet,tyre)*right
+	return normal*weighted/maxf(1.0,total)
 
 func corner_force(required:float, total:float, longitudinal:float) -> float:
 	var remaining:=sqrt(maxf(0,total*total-longitudinal*longitudinal))
@@ -50,9 +54,10 @@ func step(body, dt:float, throttle:float, pedal:bool, handbrake:bool, torque:flo
 	var forward:=Vector3.FORWARD.rotated(Vector3.UP,body.rotation.y)
 	var half_track:=Vector3(-forward.z,0,forward.x)*TRACK_HALF
 	var normal:=GRAVITY/sqrt(1.0+profile.x*profile.x)
+	normal*=clampf(1.0+body.suspension.vertical_acceleration/GRAVITY,0.0,1.15)
 	var load_front:=clampf(front_share-0.64*acceleration/(GRAVITY*WHEELBASE),0.16,0.84)
-	var front:=axle_limit(body.position+forward*1.52,half_track,wet,tyres,normal*load_front,body.suspension.wheel_contact,0)
-	var rear:=axle_limit(body.position-forward*1.52,half_track,wet,tyres,normal*(1-load_front),body.suspension.wheel_contact,2)
+	var front:=axle_limit(body.position+forward*1.52,half_track,wet,tyres,normal*load_front,body.suspension.wheel_load,0)
+	var rear:=axle_limit(body.position-forward*1.52,half_track,wet,tyres,normal*(1-load_front),body.suspension.wheel_load,2)
 	# Keyboard input spans the parking lock at low speed. On the highway,
 	# scale it by achievable cornering acceleration, with allowance for tyre slip.
 	var road_lock:=minf(0.53,atan(WHEELBASE*7.7/maxf(u*u,1.0))+0.031)

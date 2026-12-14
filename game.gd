@@ -12,6 +12,7 @@ const JOBS := preload("res://contracts.gd").LIST
 var world := World.new()
 var truck := Pickup.new()
 var moped := Moped.new()
+var tracks:=preload("res://snow_tracks.gd").new()
 var guide := preload("res://assembly_guide.gd").new()
 var shop := Workshop.new()
 var hud := Hud.new()
@@ -32,6 +33,7 @@ var riding := false
 var crank_left := 0.0
 var manual := false
 var gear := 1
+var clutch := 1.0
 var rpm := 750.0
 var fuel := 0.0
 var heat := 20.0
@@ -62,6 +64,8 @@ var life := preload("res://daily_life.gd").new()
 var radio := preload("res://radio.gd").new()
 var beacon: Node3D
 var save_path := SAVE
+var waypoint:=Vector3.INF
+var waypoint_name:=""
 
 func _ready() -> void:
 	owned.resize(Workshop.UPGRADES.size())
@@ -72,6 +76,7 @@ func _ready() -> void:
 	truck.build(world)
 	add_child(moped)
 	moped.build(world)
+	add_child(tracks)
 	add_child(hunter)
 	hunter.position = START
 	add_child(camera)
@@ -119,6 +124,10 @@ func down(code: Key) -> bool:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and hud.mode.is_empty():
+		if follow.enabled and not driving and not riding and down(KEY_ALT):
+			follow.orbit_offset.x=wrapf(follow.orbit_offset.x-event.relative.x*0.004,-PI,PI)
+			follow.orbit_offset.y=clampf(follow.orbit_offset.y-event.relative.y*0.003,-0.8,0.8)
+			return
 		yaw -= event.relative.x * 0.0024
 		pitch = clampf(pitch - event.relative.y * 0.0024, -1.32, 1.10)
 		if (driving or riding) and not follow.enabled:
@@ -138,7 +147,7 @@ func key(code: Key) -> void:
 	if hud.mode=="privacy":
 		if code==KEY_ESCAPE: finish_private(false)
 		return
-	if hud.mode=="guide" and code==KEY_G:
+	if (hud.mode=="guide" and code==KEY_G) or (hud.mode=="map" and code==KEY_M):
 		hud.hide_menu()
 		return
 	if code == KEY_ESCAPE:
@@ -215,11 +224,13 @@ func _physics_process(dt: float) -> void:
 	if not session or not hud.mode.is_empty():
 		return
 	if riding:
-		moped.ride(dt, float(down(KEY_W)) - float(down(KEY_S)), float(down(KEY_D)) - float(down(KEY_A)), down(KEY_SPACE), truck)
+		moped.ride(dt, float(down(KEY_W)) - float(down(KEY_S)), float(down(KEY_D)) - float(down(KEY_A)), down(KEY_SPACE), truck,weather.wetness)
+		tracks.advance(moped,true)
 	elif driving:
 		var throttle := float(down(KEY_W)) - float(down(KEY_S))
 		var turn := float(down(KEY_D)) - float(down(KEY_A))
 		drive_step(dt, throttle, turn, down(KEY_SPACE),down(KEY_SHIFT))
+		tracks.advance(truck,false)
 	else:
 		walk_step(dt)
 	if not driving:
@@ -275,9 +286,14 @@ func can_walk(at: Vector3) -> bool:
 
 func drive_step(dt: float, throttle: float, turn: float, handbrake: bool, service_brake:=false) -> void:
 	if not manual:
-		gear = clampi(1 + int(absf(truck.speed) / 8.0), 1, 4)
+		# Separate shift thresholds keep the gearbox from hunting on a slope.
+		var previous_gear:=gear
+		while gear<4 and truck.speed>=gear*8.0: gear+=1
+		while gear>1 and truck.speed<(gear-1)*8.0-1.6: gear-=1
+		if previous_gear!=gear: clutch=0.28
+	clutch=move_toward(clutch,1.0,dt*3.5)
 	var torque := 3.9 * (1.0 + 0.35 * int(installed[0]) + 0.55 * int(installed[4]) + 0.20 * int(installed[7]))
-	torque *= (1.0 - 0.68 * wear) * (1.0 - (gear - 1) * 0.11)
+	torque *= clutch * (1.0 - 0.68 * wear) * (1.0 - (gear - 1) * 0.11)
 	var limit := minf(29.5 + 2.5 * int(installed[0]) + 5.0 * int(installed[4]), gear * 8.5)
 	var grip := 0.68 if installed[1] else 0.14
 	var brakes := 12.0 * (1.55 if installed[2] else 1.0)
@@ -323,10 +339,10 @@ func tick_engine(dt: float) -> void:
 
 func update_camera(dt := 1.0/60.0) -> void:
 	if riding:
-		camera.position = moped.to_global(Vector3(0, 1.52, 0.22))
-		camera.rotation = Vector3(pitch+moped.rotation.x, moped.rotation.y + yaw, moped.rotation.z + moped.frame.rotation.z * 0.55)
+		camera.position = moped.frame.to_global(Vector3(0, 1.52, 0.12))
+		camera.rotation = Vector3(pitch+moped.rotation.x+moped.frame.rotation.x*0.55, moped.rotation.y + yaw, moped.rotation.z + moped.frame.rotation.z * 0.55)
 	elif driving:
-		camera.position = truck.to_global(Vector3(-0.43, 1.58, 0.21))
+		camera.position = truck.to_global(Vector3(-0.43, 1.58, 0.09))
 		camera.rotation = Vector3(pitch+truck.rotation.x, truck.rotation.y + yaw, truck.rotation.z)
 	else:
 		camera.position = hunter.position + Vector3(0, (1.18 if down(KEY_CTRL) else 1.65) + lift, 0)
@@ -981,7 +997,15 @@ func update_hud() -> void:
 	hud.navigation.text = ""
 	var goal: Vector3
 	var caption: String
-	if job >= 0:
+	if waypoint.is_finite() and position_on_map.distance_to(waypoint)<6.0:
+		hud.toast("Вы на месте • "+waypoint_name)
+		waypoint=Vector3.INF
+		waypoint_name=""
+		save_game()
+	if waypoint.is_finite():
+		goal=waypoint
+		caption=waypoint_name
+	elif job >= 0:
 		goal = destination()
 		caption = current_step()[1]
 		if kind() == "glass":
@@ -1058,7 +1082,7 @@ func menu(which: String) -> void:
 			var channel := AudioServer.get_bus_index("Master")
 			hud.button("Звук • " + ("выключен" if AudioServer.is_bus_mute(channel) else "включён"), func(): AudioServer.set_bus_mute(channel, not AudioServer.is_bus_mute(channel)); menu("settings"))
 			hud.button("Дальность видимости • %d м" % int(camera.far), func(): camera.far = 750 if camera.far > 1000 else 2700; menu("settings"))
-			hud.paragraph("WASD — движение · Мышь — обзор · V — вид от первого или третьего лица · Shift — бег · Ctrl — присесть · Space — прыжок или ручник · Shift за рулём — тормоз · X — дворники\nE / ЛКМ — действие · Q — положить предмет на землю · ПКМ — ослабить крепление · F — кабина · I — зажигание\nK — зачистить панель в гараже · L — фары · H — сигнал · Z / R — передачи · G — гайд по сборке · J — журнал · Tab — инвентарь · M — карта")
+			hud.paragraph("WASD — движение · Мышь — обзор · V — сменить вид · Alt + мышь — осмотреть героя пешком · Shift — бег · Ctrl — присесть · Space — прыжок или ручник · Shift за рулём — тормоз · X — дворники\nE / ЛКМ — действие · Q — положить предмет на землю · ПКМ — ослабить крепление · F — кабина · I — зажигание\nK — зачистить панель в гараже · L — фары · H — сигнал · Z / R — передачи · G — гайд по сборке · J — журнал · Tab — инвентарь · M — карта")
 			hud.button("Назад", func(): menu("pause" if session else "main"))
 		"depot","post","water":
 			if which=="depot" and relay.stage in [0,4]:
@@ -1140,10 +1164,8 @@ func menu(which: String) -> void:
 				lines.append("%02d   %s   %s%s" % [i + 1, Workshop.PARTS[i][0], "на верстаке" if shop.bolts[i] < 0 else "%d/%d" % [shop.bolts[i], Workshop.PARTS[i][2]], requirement])
 			hud.paragraph("\n".join(lines))
 		"map":
-			var map_control := Control.new()
-			map_control.custom_minimum_size = Vector2(940, 390)
-			hud.content.add_child(map_control)
-			map_control.draw.connect(func(): draw_map(map_control))
+			var county:=preload("res://county_map.gd").new()
+			county.build(self)
 	if which not in ["main", "pause", "confirm", "settings"]:
 		hud.button("Закрыть   Esc", hud.hide_menu)
 
@@ -1186,47 +1208,6 @@ func store_page(which: String) -> void:
 		if capacity==0:
 			info = "   •   уже куплено" if which=="parts" else "   •   канистра полна"
 		hud.button("%s   $%d   •   %s%s" % [item[0],item[1],item[2],info],func(): store.adjust(self,id,1); menu(which),count>=capacity)
-
-func map_point(pos: Vector3) -> Vector2:
-	return Vector2(400 + pos.x * 0.94, 62 - pos.z * 0.67)
-
-func draw_map(control: Control) -> void:
-	control.draw_rect(Rect2(0, 0, 1000, 390), Color("#29372e"))
-	for x in range(0, 1000, 40):
-		control.draw_line(Vector2(x, 0), Vector2(x, 390), Color("#344439"))
-	for y in range(0, 390, 40):
-		control.draw_line(Vector2(0, y), Vector2(1000, y), Color("#344439"))
-	control.draw_line(map_point(Vector3(0, 0, 75)), map_point(Vector3(0, 0, -485)), Color("#88897e"), 9)
-	control.draw_line(map_point(Vector3(0, 0, -347)), map_point(Vector3(295, 0, -347)), Color("#a89572"), 6)
-	var points := [[World.GARAGE, "Гараж"], [World.DEPOT, "Склад"], [World.SHOP, "Магазин"], [World.GAS, "АЗС «Север»"]]
-	for i in World.STOPS.size():
-		points.append([World.STOPS[i], World.STOP_NAMES[i]])
-	var font := ThemeDB.fallback_font
-	for site in [[World.Sites.POST,"Почта"],[World.Sites.WATER,"Насосная"]]:
-		var pin := map_point(site[0])
-		control.draw_line(pin,Vector2(400,pin.y),Color("#92826b"),3)
-		control.draw_circle(pin,5,Color("#8acbb7"))
-		control.draw_string(font,pin+Vector2(-128,4),site[1],HORIZONTAL_ALIGNMENT_RIGHT,117,17,Color("#bde4d9"))
-	control.draw_string(font,map_point(Vector3(89,0,-347)) + Vector2(0,-12),"Сосновый гребень",HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("#d0c298"))
-	for point in points:
-		var p := map_point(point[0])
-		control.draw_line(p, Vector2(400, p.y), Color("#92826b"), 3)
-		control.draw_circle(p, 5, Color("#f0af68"))
-		control.draw_string(font, p + Vector2(12, 4), point[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#f9e3be"))
-	if job >= 0:
-		control.draw_circle(map_point(current_step()[0]), 10, Color("#ffd761"), false, 2)
-	if relay.stage in [1,2,3,4]:
-		control.draw_circle(map_point(relay.point()),11,Color("#da967b"),false,2)
-	if not story.ending:
-		control.draw_circle(map_point(story.point()),9,Color("#b8e4fd"),false,2)
-	var p := map_point(truck.position).clamp(Vector2(12, 15), Vector2(979, 375))
-	control.draw_circle(p, 8, Color("#d2764c"), false, 3)
-	var bike := map_point(moped.position).clamp(Vector2(12, 15), Vector2(979, 375))
-	control.draw_circle(bike, 5, Color("#6bcfbd"), false, 2)
-	p = map_point(truck.position if driving else (moped.position if riding else hunter.position)).clamp(Vector2(12, 15), Vector2(979, 375))
-	control.draw_circle(p, 4, Color("#fff3d4"))
-	control.draw_string(font, Vector2(20, 29), "○ Пикап   ○ Мопед   • Игрок   ○ Радиомаяк", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#f9e3be"))
-	control.draw_string(font, Vector2(830, 29), "СЕВЕР ↓", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#f9e3be"))
 
 func buy_supply(beer: bool) -> void:
 	var price := 5 if beer else 12
@@ -1285,6 +1266,7 @@ func restore_body() -> void:
 	menu("upgrade")
 
 func recover() -> void:
+	tracks.reset()
 	driving = false
 	riding = false
 	moped.stop()
@@ -1320,6 +1302,8 @@ func begin() -> void:
 	update_hud()
 
 func new_game() -> void:
+	waypoint=Vector3.INF
+	waypoint_name=""
 	cab.restore({})
 	follow.enabled=false
 	guide.started=false
@@ -1347,6 +1331,7 @@ func new_game() -> void:
 	completed = 0
 	rpm = 750
 	gear = 1
+	clutch = 1.0
 	clock = 0.19
 	owned.fill(false)
 	installed.fill(false)
@@ -1392,6 +1377,7 @@ func save_game() -> void:
 		"job": job, "completed": completed, "owned": owned, "installed": installed,
 		"paired": shop.paired, "inserted": shop.inserted, "bolts": shop.bolts, "reservoirs": shop.reservoirs, "canisters": shop.canisters, "held": shop.held,
 		"items": shop.loose_items().map(func(item): return pack(item.position)),
+		"waypoint":pack(waypoint) if waypoint.is_finite() else [], "waypoint_name":waypoint_name,
 		"moped": pack(moped.position), "moped_yaw": moped.rotation.y, "riding": riding, "moped_light": moped.beam.visible,
 		"truck": pack(truck.position), "truck_yaw": truck.rotation.y, "player": pack(hunter.position),
 		"yaw": yaw, "pitch": pitch, "driving": driving, "manual": manual,
@@ -1485,6 +1471,14 @@ func load_game() -> bool:
 	pitch = data.get("pitch", 0)
 	driving = data.get("driving", false)
 	moped.reset()
+	tracks.reset()
+	var pin=data.get("waypoint",[])
+	waypoint=unpack(pin,Vector3.INF) if pin is Array else Vector3.INF
+	if not waypoint.is_finite() or maxf(absf(waypoint.x),absf(waypoint.z))>1480:
+		waypoint=Vector3.INF
+	waypoint_name=str(data.get("waypoint_name","Моя метка")).left(22) if waypoint.is_finite() else ""
+	gear=1
+	clutch=1.0
 	moped.position = unpack(data.get("moped", []), Moped.START)
 	moped.rotation.y = data.get("moped_yaw", PI / 2)
 	World.Hills.park_on_ground(moped,0.82)

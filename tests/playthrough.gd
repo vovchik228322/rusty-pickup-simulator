@@ -3,6 +3,7 @@ extends SceneTree
 const Game := preload("res://game.gd")
 const World := preload("res://world.gd")
 const Workshop := preload("res://workshop.gd")
+const CountyMap:=preload("res://county_map.gd")
 const STEP := 1.0 / 60.0
 
 var failures := 0
@@ -697,17 +698,35 @@ func test_weather_camera_story(game: Game) -> void:
 	check(game.follow.avatar.visible and game.camera.position.distance_to(game.hands.position)>2,"On-foot third person missing")
 	game.riding=true
 	game.update_camera(1)
-	check(game.follow.avatar.position.distance_to(game.moped.position)<1 and game.follow.shoulder[0].rotation.x>0.9,"Moped rider missing")
+	for steer in [-1,0,1]:
+		game.moped.fork.rotation.y=-0.46*steer
+		game.moped.frame.rotation.z=-0.21*steer
+		game.update_camera()
+		for i in 2:
+			var grip:=game.moped.fork.to_global(Vector3((i*2-1)*0.281,1.02,0.316))
+			check(game.follow.hands[i].to_global(game.follow.PALM).distance_to(grip)<0.02,"Moped glove missed grip")
+			var peg:=game.moped.frame.to_global(Vector3((i*2-1)*0.195,0.451,0.095))
+			check(game.follow.boots[i].global_position.distance_to(peg)<0.02,"Rider missed footrest")
+	game.moped.fork.rotation.y=0
+	game.moped.frame.rotation.z=0
 	game.riding=false
 	game.driving=true
 	game.truck.position=Vector3(2,0,-130)
 	game.update_camera(1)
 	check(game.camera.position.distance_to(game.truck.position)>4 and game.follow.avatar.position.distance_to(game.truck.position)<1,"Pickup chase camera missing")
+	for steer in [-1,0,1]:
+		game.truck.steering=steer
+		game.update_camera()
+		for i in 2:
+			var palm:=game.truck.to_local(game.follow.hands[i].to_global(game.follow.PALM))
+			var offset:=palm-game.truck.steering_wheel.position
+			check(absf(Vector2(offset.x,offset.y).length()-0.193)<0.02 and absf(offset.z)<0.04,"Driver missed the steering wheel")
+	game.truck.steering=0
 	game.save_game()
 	game.follow.enabled=false
 	check(game.load_game() and game.follow.enabled and is_equal_approx(game.weather.wetness,moisture-0.048),"Camera and weather did not survive load")
 	game.key(KEY_V)
-	check(not game.follow.avatar.visible and game.camera.position.is_equal_approx(game.hands.position),"Cab view failed to return")
+	check(game.follow.avatar.visible and not game.camera.get_cull_mask_value(game.follow.BODY_LAYER) and game.camera.position.is_equal_approx(game.hands.position),"First-person cab camera failed to isolate arms")
 	game.driving=false
 	game.truck.position=World.GARAGE
 	var story:=game.story
@@ -930,11 +949,141 @@ func test_relay_job(game:Game) -> void:
 	check(blocked.x>relay.YARD.x-8,"Lumber stack did not intercept fire")
 	game.new_game()
 
+func map_click(chart:Control, point:Vector2, button:int) -> void:
+	for pressed in [true,false]:
+		var click:=InputEventMouseButton.new()
+		click.button_index=button
+		click.position=point
+		click.pressed=pressed
+		chart._gui_input(click)
+
+func test_navigation(game:Game) -> void:
+	game.new_game()
+	game.key(KEY_M)
+	var chart:=game.hud.content.get_child(0).get_child(0) as CountyMap
+	await process_frame
+	await process_frame
+	map_click(chart,chart.project(World.GAS)+Vector2(34,0),MOUSE_BUTTON_LEFT)
+	check(game.waypoint==World.GAS,"Map label did not select the gas station")
+	var cursor:=Vector2(146,101)
+	var anchor:=chart.unproject(cursor)
+	map_click(chart,cursor,MOUSE_BUTTON_WHEEL_UP)
+	check(chart.zoom>0.72 and chart.unproject(cursor).distance_to(anchor)<0.001,"Map zoom shifted cursor position")
+	var held:=InputEventMouseButton.new()
+	held.button_index=MOUSE_BUTTON_LEFT
+	held.position=cursor
+	held.pressed=true
+	chart._gui_input(held)
+	var motion:=InputEventMouseMotion.new()
+	motion.position=cursor+Vector2(80,40)
+	chart._gui_input(motion)
+	held.pressed=false
+	held.position=motion.position
+	chart._gui_input(held)
+	check(chart.unproject(motion.position).distance_to(anchor)<0.001 and game.waypoint==World.GAS,"Map drag dropped an extra marker")
+	map_click(chart,cursor,MOUSE_BUTTON_RIGHT)
+	check(not game.waypoint.is_finite(),"Map right click did not remove the marker")
+	map_click(chart,cursor,MOUSE_BUTTON_LEFT)
+	var mark:=game.waypoint
+	check(mark.is_finite() and is_equal_approx(mark.y,World.Hills.height(mark)),"Off-road waypoint height incorrect")
+	game.key(KEY_M)
+	check(game.hud.mode.is_empty(),"M did not close the map")
+	game.waypoint=Vector3.INF
+	check(game.load_game() and game.waypoint.is_equal_approx(mark),"Waypoint did not survive load")
+	game.job=0
+	game.update_hud()
+	check(game.hud.navigation.text.contains("Моя метка"),"Manual waypoint did not override the job arrow")
+	game.hunter.position=mark
+	game.update_hud()
+	check(not game.waypoint.is_finite() and game.job==0 and game.hud.navigation.text.contains(game.current_step()[1]),"Waypoint arrival lost job navigation")
+	game.new_game()
+
+func test_ride(game:Game) -> void:
+	var bike:=game.moped
+	var distances:=[0.0,0.0]
+	for wet in 2:
+		bike.stop()
+		bike.position=Vector3(1,0,320)
+		bike.rotation=Vector3.ZERO
+		bike.speed=12.0
+		for i in 200:
+			bike.ride(STEP,0,0,true,game.truck,float(wet))
+			if i==12:
+				check(bike.travel.x>0.018 and bike.brake_lens.emission_enabled,"Fork or stop lamp did not respond to braking")
+			if is_zero_approx(bike.speed): break
+		distances[wet]=320-bike.position.z
+	print("Moped braking at 43.2 km/h, dry %.2f / slush %.2f m"%distances)
+	check(distances[0]>5 and distances[1]>distances[0]*1.2,"Moped stopping distance does not depend on grip")
+	bike.stop()
+	bike.speed=8
+	for i in 28:
+		bike.ride(STEP,0,1,false,game.truck)
+	check(bike.frame.rotation.z< -0.2 and bike.rotation.y<0 and not bike.brake_lens.emission_enabled,"Moped did not bank into the turn")
+	for i in 60:
+		bike.ride(STEP,0,0,false,game.truck)
+	check(absf(bike.frame.rotation.z)<0.01,"Moped did not return upright")
+	bike.stop()
+	bike.position=Vector3(52,0,-347)
+	bike.rotation=Vector3(0,-PI/2,0)
+	for i in 60:
+		bike.ride(STEP,0,0,true,game.truck)
+	check(is_zero_approx(bike.speed),"Moped brake failed to hold on the ridge")
+	for i in 60:
+		bike.ride(STEP,0,0,false,game.truck)
+	check(bike.speed< -0.45,"Moped did not roll downhill")
+	var coast:=[0.0,0.0]
+	for field in 2:
+		bike.stop()
+		bike.speed=10
+		bike.rotation=Vector3.ZERO
+		bike.position=Vector3(10 if field else 0,0,-94)
+		for i in 50:
+			bike.ride(STEP,0,0,false,game.truck)
+			game.tracks.advance(bike,true)
+		if not field:
+			check(game.tracks.index==0,"Tyre prints appeared on the cleared road")
+		coast[field]=bike.speed
+	print("Moped coast from 10 m/s after 50 ticks, road %.2f / snow %.2f m/s"%coast)
+	check(coast[0]>coast[1]+1 and coast[1]>3 and game.tracks.index>6,"Moped snow resistance or prints missing")
+	game.tracks.reset()
+	set_up_road_test(game,0,8)
+	for i in 6:
+		game.truck.position=Vector3(10,0,-94-i*0.45)
+		game.tracks.advance(game.truck,false)
+	check(game.tracks.index==10,"Rear axle did not leave two tracks")
+	game.truck.position.z-=7.0
+	game.tracks.advance(game.truck,false)
+	check(game.tracks.index==10,"Tyre prints spanned teleport")
+	game.new_game()
+	check(game.tracks.multimesh.visible_instance_count==0,"New game retained tyre prints")
+	set_up_road_test(game,0,8.1)
+	game.drive_step(STEP,0,0,false)
+	check(game.gear==2 and game.clutch<0.6,"Missing automatic clutch on upshift")
+	game.truck.speed=7.8
+	game.drive_step(STEP,0,0,false)
+	check(game.gear==2,"Automatic gearbox hunted at upshift threshold")
+	game.truck.speed=6.2
+	game.drive_step(STEP,0,0,false)
+	check(game.gear==1,"Automatic gearbox did not shift down")
+	var wheels:=game.truck.suspension.wheel_load
+	var forces:=game.truck.dynamics
+	wheels[0]=1.4
+	wheels[1]=0.6
+	var inside:=forces.axle_limit(Vector3(4.3,0,350),Vector3.RIGHT*0.79,1,0.14,9.81,wheels,0)
+	wheels[0]=0.6
+	wheels[1]=1.4
+	var outside:=forces.axle_limit(Vector3(4.3,0,350),Vector3.RIGHT*0.79,1,0.14,9.81,wheels,0)
+	check(inside>outside+0.5,"Load split between cleared lane and slushy shoulder was ignored")
+	game.truck.reset_suspension()
+
 func run() -> void:
 	var game := Game.new()
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.save_path = "user://playthrough-test.json"
+	game.new_game()
+	await test_navigation(game)
+	test_ride(game)
 	game.new_game()
 	await test_fields_and_reverse(game)
 	game.new_game()

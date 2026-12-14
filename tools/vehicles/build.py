@@ -207,9 +207,15 @@ def bike_wheel(w,c):
         for i in range(18):
             a=tau*i/18+s*.087; b=a+s*.35
             w.shaft((x+s*.048,y+.064*math.cos(b),z+.064*math.sin(b)),(x+s*.022,y+.205*math.cos(a),z+.205*math.sin(a)),.0033,steel,6)
-    for i in range(36):
-        a=tau*i/36
-        w.path([(-.036,y+.271*math.cos(a-.045),z+.271*math.sin(a-.045)),(0,y+.282*math.cos(a),z+.282*math.sin(a)),(.036,y+.271*math.cos(a-.045),z+.271*math.sin(a-.045))],.0035,tread,5)
+        w.revolve(c,'x',[(s*t,r) for t,r in [(.048,.23),(.054,.235),(.054,.239),(.048,.243)]],cream,64)
+        w.revolve(c,'x',[(s*t,r) for t,r in [(.053,.038),(.066,.041),(.067,.045),(.053,.048)]],grey,32)
+        w.shaft((s*.06,y,z),(s*.08,y,z),.023,grey,12)
+        for i in range(6):
+            a=tau*i/6
+            yy=y+math.cos(a)*.053; zz=z+math.sin(a)*.053
+            w.shaft((s*.06,yy,zz),(s*.066,yy,zz),.0055,black,6)
+        for i in range(40):
+            tread_lug(w,c,s,tau*i/40+.022*s,.002,.039,.275,.011)
 
 def mudguard(p,cz,mat):
     rings=[]
@@ -224,11 +230,45 @@ def oval_shell(p,sections,mat):
         rings.append([(w*math.cos(i*tau/48),cy+h*math.sin(i*tau/48),z) for i in range(48)])
     p.loft(rings,mat,True)
 
+def luggage(body):
+    # Waxed canvas roll with folded end seams, two webbing belts and brass hardware.
+    olive=material('Waxed canvas','7b8055',0,.84)
+    welt=material('Waxed seams','434931',0,.78)
+    brass=material('Brass fittings','d5a35b',.52,.38)
+    c=(0,.835,.763)
+    rings=[]
+    for x,r in [(-.216,.078),(-.21,.098),(-.19,.111),(-.161,.118),(-.132,.111),
+                (-.108,.104),(-.085,.11),(-.045,.116),(.03,.118),(.083,.11),
+                (.108,.104),(.132,.111),(.164,.117),(.189,.112),(.211,.096),(.216,.078)]:
+        rings.append([(x,c[1]+r*math.cos(a),c[2]+r*1.12*math.sin(a)) for a in
+                      [i*tau/32 for i in range(32)]])
+    body.loft(rings,olive,True)
+    body.path([(-.089,.95,.777),(-.066,.978,.77),(.066,.978,.77),(.089,.95,.777)],.009,leather)
+    for s in (-1,1):
+        for r in (.038,.072):
+            body.revolve(c,'x',[(s*x,t) for x,t in [(.215,r),(.22,r),(.22,r+.005),(.215,r+.005)]],welt,32)
+        body.loft([[(s*x,c[1]+r*math.cos(i*tau/40),c[2]+r*1.12*math.sin(i*tau/40))
+                    for i in range(40)] for x,r in [(.089,.113),(.094,.114),(.124,.114),(.129,.113)]],leather,True)
+        x=s*.109
+        body.box((x,.853,.891),(.052,.054,.009),brass)
+        body.box((x,.853,.897),(.034,.033,.005),leather)
+        body.box((x,.826,.899),(.008,.053,.006),brass)
+        body.box((x,.757,.906),(.035,.117,.012),leather)
+
 def make_moped():
     body=Part('Body'); fork=Part('Fork',(0,0,-.62))
     front=Part('Front',(0,.28,-.62)); back=Part('Rear',(0,.28,.67))
     bike_wheel(front,(0,.28,-.62)); bike_wheel(back,(0,.28,.67))
-    mudguard(fork,-.62,cream); mudguard(body,.67,cream)
+    slider=Part('Slider',(0,.28,-.62))
+    stop=Part('BrakeLens'); head=Part('HeadLens')
+    mudguard(slider,-.62,cream); mudguard(body,.67,cream)
+    luggage(body)
+    for part,cz in [(slider,-.62),(body,.67)]:
+        for s in (-1,1):
+            part.path([(s*.078,.28+.311*math.cos(i*.11),cz+.311*math.sin(i*.11))
+                       for i in range(-12,13)],.0038,blue,6)
+            part.path([(s*.082,.28,cz),(s*.082,.431,cz+.261)],.006,steel)
+            part.shaft((s*.065,.28,cz),(s*.126,.28,cz),.015,steel,6)
     # Bent backbone, fork crown, swingarm and twin shocks.
     body.path([(0,.85,-.46),(0,.70,-.34),(0,.47,-.05),(0,.45,.28),(0,.77,.49)],.059,blue,16)
     for s in [-1,1]:
@@ -242,7 +282,9 @@ def make_moped():
             pts.append(lo.lerp(hi,.10+.64*i/88)+V((.029*math.cos(a),0,.029*math.sin(a))))
         body.path(pts,.0048,steel,6)
         body.path([(s*.11,.72,.24),(s*.11,.76,.53),(s*.09,.43,.20)],.025,blue)
-        fork.shaft((s*.089,.28,-.62),(s*.089,.56,-.56),.024,steel)
+        slider.shaft((s*.089,.28,-.62),(s*.089,.438,-.586),.028,grey)
+        slider.shaft((s*.089,.427,-.589),(s*.089,.63,-.538),.019,steel)
+        slider.shaft((s*.089,.42,-.591),(s*.089,.439,-.586),.031,steel)
         fork.shaft((s*.089,.54,-.56),(s*.089,.84,-.477),.035,blue)
         for i in range(5):
             y=.505+i*.011
@@ -252,8 +294,16 @@ def make_moped():
     oval_shell(body,[(-.413,.73,.081,.070),(-.34,.754,.126,.112),(-.18,.764,.145,.114),(.028,.748,.131,.099),(.116,.729,.076,.064)],blue)
     body.shaft((0,.865,-.23),(0,.893,-.23),.038,steel,22)
     for s in [-1,1]:
-        body.decal((s*.145,.767,-.15),.19,.041,labels['bikebadge'],'left' if s<0 else 'right')
-        body.path([(s*.12,.791,-.33),(s*.144,.802,-.185),(s*.134,.788,-.018)],.004,piping)
+        panel=[(-.337,.766),(-.298,.799),(-.219,.815),(-.095,.812),(.015,.786),
+               (-.068,.735),(-.244,.723),(-.304,.739)]
+        body.profile(panel,s*.104,s*.146,cream)
+        body.path([(s*.147,y,z) for z,y in panel+[panel[0]]],.0035,piping,8)
+        body.decal((s*.148,.767,-.15),.19,.041,labels['bikebadge'],'left' if s<0 else 'right')
+        # Pressed side cover below the two-tone saddle.
+        body.profile([(.123,.72),(.457,.72),(.339,.53),(.17,.55)],s*.071,s*.122,blue)
+        for i in range(4):
+            body.box((s*.122,.676-i*.03,.261),(.012,.012,.146-i*.017),grey)
+        body.shaft((s*.119,.69,.377),(s*.132,.69,.377),.011,steel,6)
     oval_shell(body,[(.033,.857,.093,.025),(.125,.872,.148,.047),(.35,.884,.164,.063),(.55,.872,.143,.061),(.616,.863,.095,.037)],leather)
     for i in range(7):
         z=.16+i*.056
@@ -262,6 +312,14 @@ def make_moped():
     body.shaft((-.128,.398,.075),(.128,.398,.075),.114,grey,28)
     body.shaft((-.137,.398,.075),(-.129,.398,.075),.092,steel,24)
     body.shaft((.13,.398,.075),(.146,.398,.075),.097,steel,24)
+    for s in (-1,1):
+        for i in range(8):
+            a=i*tau/8
+            y=.398+.08*math.cos(a); z=.075+.08*math.sin(a)
+            body.shaft((s*.131,y,z),(s*.15,y,z),.0075,grey,6)
+        body.revolve((0,.398,.075),'x',[(s*x,r) for x,r in [(.134,.036),(.153,.04),(.154,.052),(.134,.059)]],grey,32)
+        body.shaft((s*.13,.398,.075),(s*.157,.398,.075),.024,blue,16)
+        body.path([(s*.04,.688,-.11),(s*.089,.594,-.043),(s*.092,.548,.069),(s*.056,.502,.185)],.008,rubber)
     a=V((0,.422,.033)); b=V((0,.57,-.126))
     body.shaft(a,b,.072,grey,18)
     for i in range(8):
@@ -279,7 +337,24 @@ def make_moped():
     for s in [-1,1]:
         body.path([(s*.117,.63,.54),(s*.117,.715,.61),(s*.117,.715,.91),(s*.117,.66,.94),(s*.117,.63,.54)],.012,steel)
     for i in range(6): body.shaft((-.117,.715,.62+i*.054),(.117,.715,.62+i*.054),.0075,steel)
-    body.box((0,.657,.901),(.108,.077,.064),red)
+    body.box((0,.651,.923),(.16,.099,.085),black)
+    body.box((0,.651,.962),(.148,.089,.023),steel)
+    stop.box((0,.654,.977),(.132,.071,.032),red)
+    for i in range(-4,5):
+        stop.box((i*.013,.654,.993),(.004,.056,.006),red)
+    for s in [-1,1]:
+        body.shaft((s*.079,.66,.92),(s*.166,.66,.92),.011,black)
+        body.shaft((s*.159,.66,.895),(s*.159,.66,.94),.034,grey,20)
+        body.shaft((s*.159,.66,.94),(s*.159,.66,.962),.03,amber,20)
+        fork.shaft((s*.06,.805,-.536),(s*.167,.805,-.536),.014,steel)
+        fork.shaft((s*.16,.805,-.574),(s*.16,.805,-.516),.036,black,20)
+        fork.shaft((s*.16,.805,-.598),(s*.16,.805,-.574),.032,amber,20)
+        fork.box((s*.205,1.034,-.339),(.047,.063,.064),black)
+        fork.box((s*.206,1.064,-.332),(.025,.013,.024),red if s>0 else steel)
+        start=V((s*.225,1.03,-.33)); end=V((s*.337,1.008,-.278))
+        for i in range(13):
+            fork.shaft(start.lerp(end,i/13),start.lerp(end,(i+.5)/13),.0265,tread,16)
+        fork.shaft(end,end+(end-start)*.07,.025,steel,16)
     # Sweep-back bars, levers, cable housings and round headlamp.
     fork.path([(-.32,1.012,-.286),(-.193,1.035,-.345),(-.12,.948,-.446),(.12,.948,-.446),(.193,1.035,-.345),(.32,1.012,-.286)],.014,steel)
     for s in [-1,1]:
@@ -291,17 +366,19 @@ def make_moped():
         fork.shaft((s*.285,1.23,-.34),(s*.285,1.23,-.336),.047,mirror,24)
     fork.revolve((0,.85,-.56),'z',[(-.086,.072),(-.080,.087),(-.03,.095),(.038,.081),(.074,.05),(.08,.013)],blue)
     fork.shaft((0,.85,-.656),(0,.85,-.639),.083,steel,32)
-    fork.shaft((0,.85,-.659),(0,.85,-.653),.073,lamp,32)
+    fork.revolve((0,.85,-.56),'z',[(-.10,.072),(-.10,.086),(-.092,.092),(-.076,.09),(-.076,.072)],steel)
+    head.shaft((0,.85,-.662),(0,.85,-.653),.073,lamp,40)
     for i in range(-3,4):
         x=i*.016; h=math.sqrt(.072**2-x*x)
-        fork.path([(x,.85-h,-.66),(x,.85+h,-.66)],.0024,cream,6)
+        fork.path([(x,.85-h,-.663),(x,.85+h,-.663)],.0024,cream,6)
     center=V((0,.952,-.458))
     up=V((0,.65,-.76)).normalized(); normal=V((0,.76,.65)).normalized()
     fork.shaft(center-normal*.035,center,.049,steel,28)
     fork.quad([center+normal*.002+V((x,0,0))+up*y for x,y in [(-.033,-.033),(.033,-.033),(.033,.033),(-.033,.033)]],labels['bike'])
     meter=Part('BikeHand',center+normal*.005)
     meter.path([center+normal*.005,center+normal*.005+up*.026],.0016,needle,6)
-    export([body,fork,front,back,meter],'volna')
+    export([body,fork,front,back,meter,slider,stop,head],'volna')
 
-make_pickup()
+if '--moped-only' not in sys.argv:
+    make_pickup()
 make_moped()
