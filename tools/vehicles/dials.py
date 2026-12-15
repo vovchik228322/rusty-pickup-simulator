@@ -21,7 +21,7 @@ def face(name, maximum, unit, step):
     d.text((256,316),unit,font=ImageFont.truetype(font,28),anchor='mm',fill='#dbceae')
     d.text((256,371),'RIVER WORKS',font=ImageFont.truetype(font,18),anchor='mm',fill='#b5af96')
     im.save(out/(name+'.png'))
-face('speed',120,'km/h',20)
+face('speed',180,'km/h',30)
 face('tach',6,'x1000 rpm',1)
 face('bike',60,'km/h',10)
 for name, text, bg, fg in [('grille','R I V E R','#342f29','#d5c8a9'),('plate','СК  •  0847','#e3c9a0','#3f4540'),('badge','FIELDLINE  /  80','#40443b','#eee3c5'),('bikebadge','VOLNA  50','#154c4c','#f4e3b2')]:

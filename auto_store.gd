@@ -172,3 +172,5 @@ func build(map, at: Vector3) -> void:
 				else:
 					map.box(display,pos+Vector3.UP*0.085,Vector3(0.12,0.17,0.06),cream)
 		map.placard(display,Vector3(0,2.05,0.22),SECTIONS[i],0.0065)
+		preload("res://mesh_batches.gd").pack(display)
+	preload("res://mesh_batches.gd").pack(self)

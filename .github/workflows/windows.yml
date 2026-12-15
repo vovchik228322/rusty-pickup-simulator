@@ -56,12 +56,15 @@ jobs:
           godot --headless --script tests/playthrough.gd
           godot --headless --script tests/circuit.gd
           godot --headless --script tests/economy.gd
+          godot --headless --script tests/render_regression.gd
+          godot --headless --script tests/powertrain.gd
+          godot --headless --script tests/winter_cup.gd
           mkdir -p "$RUNNER_TEMP/windows"
           godot --headless --export-release "Windows Desktop" "$RUNNER_TEMP/windows/RustyPickup.exe"
           test -s "$RUNNER_TEMP/windows/RustyPickup.exe"
           if test -f README.md; then cp README.md "$RUNNER_TEMP/windows/"; fi
           mkdir -p "$RUNNER_TEMP/windows/Music" "$RUNNER_TEMP/windows/docs"
-          cp docs/assembly-guide.pdf docs/garage12.jpg docs/county13.jpg docs/handling14.jpg docs/winter15.jpg docs/taxi16.jpg docs/mechanic17.jpg docs/ring18.jpg docs/earn19.jpg "$RUNNER_TEMP/windows/docs/"
+          cp docs/assembly-guide.pdf docs/garage12.jpg docs/county13.jpg docs/handling14.jpg docs/winter15.jpg docs/taxi16.jpg docs/mechanic17.jpg docs/ring18.jpg docs/earn19.jpg docs/cup20.jpg docs/chase20.jpg docs/timing20.md "$RUNNER_TEMP/windows/docs/"
           cp Music/README.txt "$RUNNER_TEMP/windows/Music/"
           mkdir -p "$RUNNER_TEMP/windows/Faces"
           cp assets/faces/*.png "$RUNNER_TEMP/windows/Faces/"

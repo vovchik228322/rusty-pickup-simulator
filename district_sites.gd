@@ -89,6 +89,7 @@ func build(world) -> void:
 			post_office(room)
 		else:
 			pump_house(room)
+		preload("res://mesh_batches.gd").pack(room,[press,gauge])
 	refresh()
 	set_daylight(1.0)
 

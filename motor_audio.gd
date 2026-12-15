@@ -5,7 +5,8 @@ const CRANK_TIME := 1.15
 var running := AudioStreamPlayer3D.new()
 var starter := AudioStreamPlayer3D.new()
 var playback: AudioStreamGeneratorPlayback
-var crank_clips := {}
+static var crank_clips := {}
+var audio_buffer:=PackedVector2Array()
 var rng := RandomNumberGenerator.new()
 var phase := 0.0
 var firing := 0
@@ -27,6 +28,11 @@ func build(count: int) -> void:
 	starter.unit_size = 6.0
 	starter.volume_db = -4
 	add_child(starter)
+	# Both trucks use the same starter. Synthesize it once during loading
+	# so the first press of the ignition key never builds a waveform.
+	if count==4 and crank_clips.is_empty() and DisplayServer.get_name()!="headless":
+		crank_clips[true]=crank_sample(true)
+		crank_clips[false]=crank_sample(false)
 
 func crank(success: bool) -> void:
 	if DisplayServer.get_name() == "headless":
@@ -54,7 +60,8 @@ func update_motor(active: bool, rpm: float, load: float) -> void:
 		playback = running.get_stream_playback()
 	if playback == null:
 		return
-	for i in playback.get_frames_available():
+	audio_buffer.resize(playback.get_frames_available())
+	for i in audio_buffer.size():
 		audio_rpm = lerpf(audio_rpm, rpm, 0.0017)
 		audio_load = lerpf(audio_load, absf(load), 0.0015)
 		var pulses := audio_rpm / 120.0 * cylinders
@@ -70,7 +77,8 @@ func update_motor(active: bool, rpm: float, load: float) -> void:
 		var bass := sin((float(firing % 4) + phase) * TAU * 0.25) * 0.17
 		var vibration := sin(phase * TAU * 2) * 0.075 + noise * envelope * 0.055
 		var sample := (exhaust + bass + vibration) * (0.48 + 0.38 * audio_load)
-		playback.push_frame(Vector2.ONE * sample)
+		audio_buffer[i]=Vector2.ONE*sample
+	if not audio_buffer.is_empty(): playback.push_buffer(audio_buffer)
 
 func crank_sample(success: bool) -> AudioStreamWAV:
 	var duration := CRANK_TIME if success else 0.42

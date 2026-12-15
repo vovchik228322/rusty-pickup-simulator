@@ -39,6 +39,7 @@ func rider(parent: Node3D, at: Vector3, jacket: Color, seated: bool) -> Node3D:
 		world.box(actor,leg_at,Vector3(0.15,0.14 if seated else 0.79,0.39 if seated else 0.18),Color("#394447"))
 		if not seated:
 			world.box(actor,Vector3(side*0.091,-0.76,-0.034),Vector3(0.15,0.11,0.25),Color("#483e34"))
+	preload("res://mesh_batches.gd").pack(actor)
 	return actor
 
 func vehicle(tone: Color, wagon: bool) -> Node3D:
@@ -142,6 +143,7 @@ func build(map) -> void:
 		else:
 			car=preload("res://fleet.gd").utility(self,styles[i],Color(colors[i]))
 		fit_lights(car,i)
+		if i>=3: preload("res://mesh_batches.gd").pack(car,car.get_meta("wheels"))
 		car.set_meta("model",styles[i])
 		cars.append(car)
 		tyres.append(car.get_meta("wheels"))
@@ -283,6 +285,7 @@ func populate(dt:float,focus:Vector3,camera:Camera3D,truck:Node3D,bike:Node3D) -
 			distances[i]=d
 			speeds[i]=7 if route in [2,3] else 10
 			place(i)
+			cars[i].reset_physics_interpolation()
 			cars[i].show()
 			return
 
@@ -324,7 +327,13 @@ func advance(dt: float, truck: Node3D, bike: Node3D, foot: Vector3, walking: boo
 			var gap:=distances[other]-distances[i]
 			if route>=4: gap=fposmod(gap,trip_length(route))
 			if gap>0 and gap<12: target=0
-		for offset in [2.4,4.0,6.0,8.0,10.0,12.0]:
+		# Only cars within reach of the 12 m probe can possibly hit the
+		# player. Use the horizontal distance to stay conservative on hills.
+		var at:=cars[i].position.slide(Vector3.UP)
+		var close:=(at.distance_squared_to(truck.position.slide(Vector3.UP))<17*17
+			or at.distance_squared_to(bike.position.slide(Vector3.UP))<16*16
+			or (walking and at.distance_squared_to(foot.slide(Vector3.UP))<15*15))
+		for offset in [2.4,4.0,6.0,8.0,10.0,12.0] if close else []:
 			var point := point_on(route,distances[i]+float(offset))
 			point.y=cars[i].position.y
 			var pickup := truck.to_local(point)

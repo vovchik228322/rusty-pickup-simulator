@@ -66,7 +66,9 @@ func build(owner_game) -> void:
 	action(vehicles,"Пикап",TRUCK,func(): mark(game.truck.position,"Пикап",true))
 	action(vehicles,"Мопед",BIKE,func(): mark(game.moped.position,"Мопед",true))
 	work_button=action(side,"Подработки",BIKE,toggle_work)
-	if game.job>=0:
+	if game.cup.active:
+		action(side,"Ворота кубка",GOLD,func(): focus_point(game.cup.gate(game.cup.sector)))
+	elif game.job>=0:
 		action(side,"Цель заказа",GOLD,func(): mark(game.destination(),"Цель заказа",true))
 	elif game.relay.stage in [1,2,3,4]:
 		action(side,"Радиомаяк",GOLD,func(): mark(game.relay.point(),"Радиомаяк",true))
@@ -277,6 +279,11 @@ func _draw() -> void:
 		text_at(Vector2(15,76),"●  Работа",BIKE,14)
 		text_at(Vector2(15,97),"●  Лом",GOLD,14)
 		for i in 4: ring(spots[i][0],BIKE,5.5)
+	if game.cup.active:
+		for i in game.cup.SECTORS:
+			var checkpoint:=project(game.cup.gate(i+1))
+			draw_circle(checkpoint,4,BIKE if i<game.cup.splits.size() else PAPER)
+		ring(game.cup.gate(game.cup.sector),GOLD,13)
 	if game.job>=0: ring(game.destination(),GOLD,12)
 	if not jobs_mode and game.relay.stage in [1,2,3,4]: ring(game.relay.point(),Color("#da967b"),12)
 	if not jobs_mode and not game.story.ending: ring(game.story.point(),Color("#9fdfff"),10)

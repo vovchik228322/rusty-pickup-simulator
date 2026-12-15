@@ -21,14 +21,14 @@ const FLUIDS := ["Масло", "Антифриз", "Топливо"]
 const FLUID_COLORS := [Color("#8b6636"), Color("#459b9b"), Color("#ab523e")]
 const PORTION := 25.0
 const UPGRADES := [
-	["Спортивный впуск", 620, "Разгон +35%, предельная скорость выше"],
-	["Грязевые шины", 730, "Лучше держат поворот и тянут на грунте"],
+	["Спортивный впуск", 620, "Тяга +46%, выше обороты переключения"],
+	["Широкие шины A/T", 730, "Лучше старт на сухом асфальте и тяга на грунте"],
 	["Усиленные тормоза", 540, "Тормозное усилие +55%"],
 	["Большой радиатор", 480, "Медленнее греется под нагрузкой"],
-	["Турбокомпрессор", 1050, "Разгон +55%, выше расход топлива"],
+	["Турбокомпрессор", 1050, "Тяга +75%, длиннее передачи, расход +30%"],
 	["Окраска «Хвойная»", 320, "Меняет цвет кузова"],
 	["Блок экономичного зажигания", 710, "Расход топлива ниже на 18%"],
-	["Равнодлинный выпуск 4–1", 860, "Тяга выше на 20%"],
+	["Равнодлинный выпуск 4–1", 860, "Тяга +25%, выше максимальная скорость"],
 	["Масляный охладитель", 590, "Рабочая температура ниже на 9 °C"],
 	["Грузовая подвеска",780,"Жёсткость пружин +22%, демпфирование +50%"]
 ]
@@ -56,6 +56,7 @@ var canisters: Array[float] = [100.0, 100.0, 100.0]
 var held := -1
 var paired := false
 var inserted := 0
+var templates:Dictionary={}
 var kit_pistons: Array[Node3D] = []
 const CYLINDERS := [-0.228, -0.076, 0.076, 0.228]
 
@@ -80,6 +81,8 @@ func build(map, vehicle, camera: Node3D) -> void:
 	tuning.build(self)
 	for parent in [bench[2],carried[2]]:
 		kit_pistons.append(component(parent,EngineParts.MOUNTS[3]-EngineParts.MOUNTS[2],3))
+	for template in templates.values(): template.free()
+	templates.clear()
 	locator = MeshInstance3D.new()
 	var halo := TorusMesh.new()
 	halo.inner_radius = 0.062
@@ -179,10 +182,22 @@ func transfer(id: int, level: float) -> float:
 	return moved
 
 func component(parent: Node3D, at: Vector3, id: int) -> Node3D:
-	var node := Node3D.new()
-	node.position = at
+	# A part on the bench, in the hand and under the hood shares mesh
+	# resources. Cache the template before adding bench labels or tuning.
+	if not templates.has(id):
+		var template:=Node3D.new()
+		models.build(template,id)
+		if id in [2,3,7]:
+			for member in template.get_children(): preload("res://mesh_batches.gd").pack(member)
+		else:
+			preload("res://mesh_batches.gd").pack(template)
+		for piece:MeshInstance3D in template.find_children("*","MeshInstance3D",true,false):
+			piece.visibility_range_end=48
+			piece.visibility_range_end_margin=4
+		templates[id]=template
+	var node:Node3D=templates[id].duplicate(0)
+	node.position=at
 	parent.add_child(node)
-	models.build(node,id)
 	return node
 
 func socket() -> Vector3:

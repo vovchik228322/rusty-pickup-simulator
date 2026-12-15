@@ -40,3 +40,4 @@ static func build(world, floor_mesh: MeshInstance3D) -> void:
 	for z in [-5.62,5.63]:
 		var housing:MeshInstance3D=world.box(shop,Vector3(0,3.27,z),Vector3(2.4,0.15,0.33),green)
 		world.box(housing,Vector3(0,-0.085,0),Vector3(2.24,0.045,0.23),Color.WHITE).material_override=lamp_material
+	preload("res://mesh_batches.gd").pack(shop)

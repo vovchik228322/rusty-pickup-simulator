@@ -16,6 +16,10 @@ const ROAD_Z := -347.0
 
 var people: Array[Node3D] = []
 var obstacles: Array[Rect2] = []
+const CELL:=16.0
+const QUERY_PAD:=5.0
+var obstacle_cells:Dictionary={}
+var indexed_count:=0
 var rng := RandomNumberGenerator.new()
 var materials := {}
 var surfaces := preload("res://surfaces.gd").new()
@@ -78,14 +82,40 @@ func placard(parent: Node3D, at: Vector3, value: String, size := 0.014, angle :=
 	label.text = value
 	label.pixel_size = size
 	label.font_size = 34
+	label.visibility_range_end = clampf(size*34*320, 32, 500)
+	label.visibility_range_end_margin = 3
 	label.outline_size = 7
 	parent.add_child(label)
 	return label
 
 func solid(at: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
 	var wall := box(self, at, size, color)
+	preload("res://mesh_batches.gd").wall(wall,size)
 	obstacles.append(Rect2(Vector2(at.x - size.x / 2, at.z - size.z / 2), Vector2(size.x, size.z)))
 	return wall
+
+# Index the immutable footprints in insertion order. Each cell has a halo
+# wide enough for a whole vehicle probe, including contacts across cell edges.
+func obstacle_cell(point: Vector2) -> Vector2i:
+	return Vector2i(floori(point.x/CELL),floori(point.y/CELL))
+
+func nearby(at: Vector3, radius: float) -> Array:
+	if radius>QUERY_PAD: return obstacles
+	if indexed_count>obstacles.size():
+		obstacle_cells.clear()
+		indexed_count=0
+	while indexed_count<obstacles.size():
+		var rect:=obstacles[indexed_count]
+		var padded:=rect.grow(QUERY_PAD)
+		var lo:=obstacle_cell(padded.position)
+		var hi:=obstacle_cell(padded.end)
+		for y in range(lo.y,hi.y+1):
+			for x in range(lo.x,hi.x+1):
+				var key:=Vector2i(x,y)
+				if not obstacle_cells.has(key): obstacle_cells[key]=[]
+				obstacle_cells[key].append(rect)
+		indexed_count+=1
+	return obstacle_cells.get(obstacle_cell(Vector2(at.x,at.z)),[])
 
 func blocked(at: Vector3, radius: float) -> bool:
 	if traffic.is_inside_tree() and traffic.blocked(at,radius):
@@ -95,7 +125,7 @@ func blocked(at: Vector3, radius: float) -> bool:
 	for person in people:
 		if Vector2(person.position.x-at.x,person.position.z-at.z).length_squared() < pow(radius+0.29,2):
 			return true
-	for rect in obstacles:
+	for rect:Rect2 in nearby(at,radius):
 		if rect.grow(radius).has_point(Vector2(at.x, at.z)):
 			return true
 	return false
@@ -119,7 +149,7 @@ func pickup_contact(at: Vector3, radius: float, bike: Node3D) -> Dictionary:
 		var n := footprint_normal(Vector2(local.x,local.z),bike_rect)
 		return {"normal":n.rotated(Vector3.UP,bike.rotation.y),"velocity":-bike.transform.basis.z*bike.speed}
 	var p := Vector2(at.x,at.z)
-	for rect in obstacles:
+	for rect:Rect2 in nearby(at,radius):
 		if rect.grow(radius).has_point(p):
 			return {"normal":footprint_normal(p,rect),"velocity":Vector3.ZERO}
 	for person in people:
@@ -151,8 +181,11 @@ func facade_window(parent: Node3D, at: Vector3, width: float, height: float, fac
 	box(frame,Vector3(0,0,0.13),Vector3(0.045,height,0.055),trim)
 	box(frame,Vector3(0,-height*0.5,0.14),Vector3(width+0.19,0.07,0.24),trim)
 
+	preload("res://mesh_batches.gd").pack(frame)
+
 func building(at: Vector3, name_text: String, color: Color) -> void:
 	var shell := box(self, at + Vector3(0,2,0),Vector3(13,4,9),color)
+	preload("res://mesh_batches.gd").wall(shell,Vector3(13,4,9))
 	obstacles.append(Rect2(at.x-6.5,at.z-4.5,13,9))
 	var siding := ShaderMaterial.new()
 	siding.shader = preload("res://assets/clapboard.gdshader")
@@ -187,6 +220,8 @@ func building(at: Vector3, name_text: String, color: Color) -> void:
 		box(details,Vector3(3.2,6.20,-1.45),Vector3(0.82,0.16,0.88),Color("#757366"))
 	if not name_text.is_empty():
 		placard(details,Vector3(0,3.25,4.61),name_text,0.019)
+
+	preload("res://mesh_batches.gd").pack(details)
 
 func gas_station(site:Vector3, station_name:String) -> void:
 	var teal := Color("#21675d")
@@ -241,6 +276,7 @@ func build() -> void:
 	sky_material.shader = preload("res://assets/county_sky.gdshader")
 	sky_material.set_shader_parameter("cloud_map",preload("res://assets/materials/cloud_layers.jpg"))
 	env.sky.radiance_size = Sky.RADIANCE_SIZE_128
+	env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	env.sky.sky_material = sky_material
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -281,7 +317,8 @@ func build() -> void:
 	solid(GARAGE + Vector3(6, 1.8, 0), Vector3(0.28, 3.6, 14), Color("#726153"))
 	for z in [-7, 7]:
 		solid(GARAGE + Vector3(0, 1.8, z), Vector3(12, 3.6, 0.28), Color("#82745e"))
-	box(self, GARAGE + Vector3(0, 3.64, 0), Vector3(12.7, 0.22, 14.5), Color("#474b45"))
+	var cover:=box(self, GARAGE + Vector3(0, 3.64, 0), Vector3(12.7, 0.22, 14.5), Color("#474b45"))
+	preload("res://mesh_batches.gd").wall(cover,Vector3(12.7,0.22,14.5))
 	box(self,GARAGE+Vector3(0,3.83,0),Vector3(12.79,0.17,14.57),Color("#e2e8e7"))
 	box(self, GARAGE + Vector3(-6, 3.13, 0), Vector3(0.35, 0.62, 14), Color("#67503e"))
 	placard(self, GARAGE + Vector3(-6.19, 3.14, 0), "ГАРАЖ  /  СОСНОВЫЙ КРАЙ", 0.012, -PI / 2)
@@ -350,8 +387,6 @@ func build() -> void:
 	banner.rotation.y = PI
 	add_child(banner)
 	sites.wall_chart(self,GARAGE+Vector3(-3.5,1.75,-6.79),0,false)
-	var trees := Node3D.new()
-	add_child(trees)
 	for i in 620:
 		var forest_edge := i >= 440
 		var p := Vector3(rng.randf_range(-1000, 1000), 0, rng.randf_range(-1000, 850))
@@ -368,8 +403,9 @@ func build() -> void:
 		if sites.in_yard(p):
 			continue
 		var tall := rng.randf_range(4, 9)
-		scenery.plant(trees,p,tall,self,0.22)
+		scenery.plant(p,tall,self,0.22)
 	preload("res://orchard.gd").plant(self)
+	scenery.finish_forest(self)
 	scenery.horizon(self)
 	scenery.outcrops(self)
 

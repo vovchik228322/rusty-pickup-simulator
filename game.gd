@@ -16,7 +16,10 @@ var tracks:=preload("res://snow_tracks.gd").new()
 var guide := preload("res://assembly_guide.gd").new()
 var shop := Workshop.new()
 var hud := Hud.new()
+var cup := preload("res://winter_cup.gd").new()
+var video := preload("res://video_settings.gd").new()
 var camera := Camera3D.new()
+var previous_view := -1
 var hands := Node3D.new()
 var relay:=preload("res://relay_job.gd").new()
 var story := preload("res://ferry_story.gd").new()
@@ -93,6 +96,9 @@ func _ready() -> void:
 	shop.build(world, truck, hands)
 	add_child(hud)
 	hud.build()
+	hud.hud.add_child(cup)
+	add_child(video)
+	video.build(self)
 	guide.build(self)
 	add_child(residents)
 	residents.build(world)
@@ -124,6 +130,7 @@ func _ready() -> void:
 	add_child(follow)
 	follow.build(self)
 	update_camera()
+	reset_physics_interpolation()
 	menu("main")
 
 func down(code: Key) -> bool:
@@ -151,10 +158,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		key(event.physical_keycode)
 
 func key(code: Key) -> void:
+	if code==KEY_F3 and hud.mode.is_empty():
+		video.toggle_meter()
+		return
 	if hud.mode=="privacy":
 		if code==KEY_ESCAPE: finish_private(false)
 		return
-	if (hud.mode in ["wallet","ledger"] and code==KEY_N) or (hud.mode=="guide" and code==KEY_G) or (hud.mode=="map" and code==KEY_M):
+	if (hud.mode=="cup" and code==KEY_P) or (hud.mode in ["wallet","ledger"] and code==KEY_N) or (hud.mode=="guide" and code==KEY_G) or (hud.mode=="map" and code==KEY_M):
 		hud.hide_menu()
 		return
 	if code == KEY_ESCAPE:
@@ -163,6 +173,8 @@ func key(code: Key) -> void:
 			menu("pause")
 		elif hud.mode == "confirm":
 			menu("main")
+		elif hud.mode == "video":
+			menu("settings")
 		elif hud.mode == "settings":
 			menu("pause" if session else "main")
 		elif session and hud.mode != "main":
@@ -174,10 +186,12 @@ func key(code: Key) -> void:
 		if code==KEY_Q: work.stop_fishing(self,"Снасть убрана")
 		return
 	match code:
+		KEY_P: menu("cup")
 		KEY_N: menu("wallet")
 		KEY_1: relay.toggle(self)
 		KEY_T:
-			if driving and truck.ground_speed()<=cab.STOP_SPEED: menu("cab")
+			if cup.active: hud.toast("Сначала завершите заезд • P")
+			elif driving and truck.ground_speed()<=cab.STOP_SPEED: menu("cab")
 			elif driving: hud.toast("Остановитесь, чтобы ответить диспетчеру")
 		KEY_X:
 			if driving: hud.toast(truck.screen.toggle())
@@ -253,6 +267,7 @@ func _physics_process(dt: float) -> void:
 	world.sites.advance(dt)
 	residents.advance(dt, hunter.position, truck, moped)
 	tick_contract(dt)
+	if cup.active: cup.advance(self,dt)
 	life.advance(dt,hunter.position + Vector3.UP * lift,yaw,down(KEY_U) and not driving and not riding)
 	advance_clock(dt/1080.0)
 	work.advance(self,dt,down(KEY_E))
@@ -306,19 +321,29 @@ func can_walk(at: Vector3) -> bool:
 	return (absf(local.x) > 1.05 or absf(local.z) > 2.48) and (absf(bike.x) > 0.46 or absf(bike.z) > 1.09)
 
 func drive_step(dt: float, throttle: float, turn: float, handbrake: bool, service_brake:=false) -> void:
+	# The stock four-speed box is unchanged. The tuned engine pulls longer
+	# ratios and can hold a higher redline before the automatic upshift.
+	var intake:=int(installed[0])
+	var turbo:=int(installed[4])
+	var header:=int(installed[7])
+	var tune:=0.14*intake+0.20*turbo+0.08*header
+	var ratio:=1.0+tune
+	var shift:=8.0*ratio
 	if not manual:
-		# Separate shift thresholds keep the gearbox from hunting on a slope.
 		var previous_gear:=gear
-		while gear<4 and truck.speed>=gear*8.0: gear+=1
-		while gear>1 and truck.speed<(gear-1)*8.0-1.6: gear-=1
+		while gear<4 and truck.speed>=gear*shift: gear+=1
+		while gear>1 and truck.speed<(gear-1)*shift-1.6*ratio: gear-=1
 		if previous_gear!=gear: clutch=0.28
-	clutch=move_toward(clutch,1.0,dt*3.5)
-	var torque := 3.9 * (1.0 + 0.35 * int(installed[0]) + 0.55 * int(installed[4]) + 0.20 * int(installed[7]))
-	torque *= clutch * (1.0 - 0.68 * wear) * (1.0 - (gear - 1) * 0.11)
-	var limit := minf(29.5 + 2.5 * int(installed[0]) + 5.0 * int(installed[4]), gear * 8.5)
+	clutch=move_toward(clutch,1.0,dt*(3.5+6.0*tune))
+	var torque:=3.9*(1.0+0.46*intake+0.75*turbo+0.25*header)
+	torque*=clutch*(1.0-0.68*wear)*(1.0-(gear-1)*0.11)
+	var gear_speed:=gear*8.5*ratio
+	var limit:=minf(29.5+7.0*intake+9.0*turbo+2.5*header,gear_speed)
 	var grip := 0.68 if installed[1] else 0.14
 	var brakes := 12.0 * (1.55 if installed[2] else 1.0)
+	var before:=truck.speed
 	var collision_speed := truck.drive(dt, throttle, turn, handbrake, torque if ignition else 0.0, grip, limit, brakes, moped,weather.wetness,service_brake,ignition)
+	if video.counter: video.sprint(before,truck.speed,dt)
 	if collision_speed > 2.0:
 		if cab.active and stage==1: cab.tip=0
 		var damage := minf(0.85,0.00095*pow(collision_speed-2.0,2))
@@ -326,7 +351,7 @@ func drive_step(dt: float, throttle: float, turn: float, handbrake: bool, servic
 		hud.toast("Удар %.0f км/ч • состояние %d%%" % [collision_speed*3.6,roundi((1-wear)*100)])
 	if kind() == "glass":
 		shake_glass(dt,collision_speed)
-	var desired_rpm := 750.0 + absf(truck.speed) / (gear * 8.5) * 3650 + maxf(throttle, 0) * 360
+	var desired_rpm := 750.0 + absf(truck.speed) / gear_speed * (3650+1850*tune) + maxf(throttle, 0) * 360
 	rpm = move_toward(rpm, desired_rpm if ignition else 0.0, dt * 3300)
 	truck.sound(ignition, rpm, throttle)
 
@@ -359,6 +384,7 @@ func tick_engine(dt: float) -> void:
 	truck.instruments(rpm if ignition else 0.0, fuel, heat, gear)
 
 func update_camera(dt := 1.0/60.0) -> void:
+	var old_position:=camera.position
 	if riding:
 		camera.position = moped.frame.to_global(Vector3(0, 1.52, 0.12))
 		camera.rotation = Vector3(pitch+moped.rotation.x+moped.frame.rotation.x*0.55, moped.rotation.y + yaw, moped.rotation.z + moped.frame.rotation.z * 0.55)
@@ -370,6 +396,13 @@ func update_camera(dt := 1.0/60.0) -> void:
 		camera.rotation = Vector3(pitch, yaw, 0)
 	hands.transform=camera.transform
 	follow.position_camera(self,dt)
+	var perspective:=int(driving)+2*int(riding)+4*int(follow.enabled)
+	if not driving and previous_view!=perspective: video.reset_sprint()
+	if previous_view!=perspective or camera.position.distance_squared_to(old_position)>16:
+		camera.reset_physics_interpolation()
+		hands.reset_physics_interpolation()
+		follow.reset_physics_interpolation()
+		previous_view=perspective
 	work.catch_game.present(self,dt)
 	truck.mirrors.update(camera,dt)
 
@@ -718,7 +751,7 @@ func secondary() -> void:
 		save_game()
 
 func start_cab() -> bool:
-	if not driving or truck.ground_speed()>cab.STOP_SPEED or job>=0 or not shop.assembled(): return false
+	if cup.active or not driving or truck.ground_speed()>cab.STOP_SPEED or job>=0 or not shop.assembled(): return false
 	job=JOBS.find_custom(func(entry): return entry.get("kind","")=="taxi")
 	stage=0
 	cab.active=true
@@ -803,7 +836,7 @@ func update_contract() -> void:
 	world.traffic.stranded.visible = kind() == "rescue" or world.traffic.recently_repaired
 
 func can_accept(index: int, office := "depot") -> bool:
-	if job >= 0 or index < 0 or index >= JOBS.size():
+	if cup.active or job >= 0 or index < 0 or index >= JOBS.size():
 		return false
 	var entry: Dictionary = JOBS[index]
 	var on_foot: bool = entry.get("foot",false)
@@ -1020,7 +1053,7 @@ func update_hud() -> void:
 	if target == "moped":
 		hud.prompt.text = "F   Сесть на мопед"
 	if driving and job<0:
-		hud.prompt.text="T   Рация такси"
+		hud.prompt.text="T   Рация такси     P   Кубок"
 	if driving and job >= 0 and truck.position.distance_to(destination()) < (4.0 if cab.active else 8.0):
 		hud.prompt.text = ("F   Выйти к метке" if current_step()[2] else "E   " + str(current_step()[1])) if truck.ground_speed() <= (cab.STOP_SPEED if cab.active else 1.0) else "Shift   Остановиться у метки"
 	if kind() == "rally" and driving and truck.position.distance_to(destination()) < 50:
@@ -1044,7 +1077,13 @@ func update_hud() -> void:
 		waypoint=Vector3.INF
 		waypoint_name=""
 		save_game()
-	if waypoint.is_finite():
+	if cup.active:
+		goal=cup.gate(cup.sector)
+		hud.prompt.text=""
+		caption="Старт" if cup.sector==0 else ("Финиш" if cup.sector==cup.SECTORS else "Ворота %02d"%cup.sector)
+		if position_on_map.distance_to(goal)<85 and (position_on_map-goal).dot(goal.cross(Vector3.UP))>0:
+			caption="Вернитесь за линию"
+	elif waypoint.is_finite():
 		goal=waypoint
 		caption=waypoint_name
 	elif work.fishing():
@@ -1074,7 +1113,7 @@ func update_hud() -> void:
 	hud.navigation.text = "%s   %s   %d м" % [arrow, caption, position_on_map.distance_to(goal)]
 
 func menu(which: String) -> void:
-	var captions := {"wallet":"Кошелёк и подработки","ledger":"История операций","still":"Самогонный аппарат","vendor":"Лавка на ферме","salvage":"Приёмный двор","bank":"Озёрный причал","privacy":"Личное время","cab":"Районное такси","relay":relay.TITLE,"guide":"Сборка двигателя", "story": story.TITLE, "main": "Rusty Pickup Simulator", "pause": "Пауза", "confirm": "Начать заново?", "post":"Сельская почта", "water":"Насосная № 2", "depot": "Доска заказов", "shop": "Автозапчасти", "parts":"Комплекты тюнинга", "fluids":"Масла и жидкости", "supplies":"Дорожные товары", "checkout":"Касса", "service":"Сервис", "upgrade": "Верстак тюнинга", "map": "Карта округа", "journal": "Журнал", "inventory": "Инвентарь", "settings": "Настройки", "station": "АЗС «Север»"}
+	var captions := {"cup":cup.TITLE,"video":"Графика и FPS","wallet":"Кошелёк и подработки","ledger":"История операций","still":"Самогонный аппарат","vendor":"Лавка на ферме","salvage":"Приёмный двор","bank":"Озёрный причал","privacy":"Личное время","cab":"Районное такси","relay":relay.TITLE,"guide":"Сборка двигателя", "story": story.TITLE, "main": "Rusty Pickup Simulator", "pause": "Пауза", "confirm": "Начать заново?", "post":"Сельская почта", "water":"Насосная № 2", "depot": "Доска заказов", "shop": "Автозапчасти", "parts":"Комплекты тюнинга", "fluids":"Масла и жидкости", "supplies":"Дорожные товары", "checkout":"Касса", "service":"Сервис", "upgrade": "Верстак тюнинга", "map": "Карта округа", "journal": "Журнал", "inventory": "Инвентарь", "settings": "Настройки", "station": "АЗС «Север»"}
 	if which=="station" and nearest_station()==World.Hills.EAST_GAS: captions["station"]="АЗС «Восток»"
 	hud.open(which, captions[which])
 	weather.patter.stop()
@@ -1117,19 +1156,22 @@ func menu(which: String) -> void:
 		"pause":
 			hud.button("Продолжить", hud.hide_menu)
 			hud.button("N • Кошелёк и подработки",func(): menu("wallet"))
+			hud.button("P • "+cup.TITLE,func(): menu("cup"))
 			hud.button("Рюкзак • предметы и действия", func(): menu("inventory"))
 			hud.button("Настройки", func(): menu("settings"))
 			hud.button("Эвакуироваться в гараж • бесплатно", recover)
 			hud.button("Сохранить и выйти в главное меню", func(): save_game(); menu("main"))
 			hud.button("Сохранить и закрыть игру", func(): save_game(); get_tree().quit())
+		"cup": cup.page(self)
+		"video": video.page(self)
 		"settings":
+			hud.button("Графика и FPS", func(): menu("video"))
 			hud.button("Открыть папку Music", func(): OS.shell_open(radio.folder))
 			hud.button("Обновить список музыки • треков %d" % radio.tracks.size(), func(): radio.rescan(); menu("settings"))
 			hud.button("Коробка передач • " + ("механическая (Z / R)" if manual else "автоматическая"), func(): manual = not manual; menu("settings"))
 			var channel := AudioServer.get_bus_index("Master")
 			hud.button("Звук • " + ("выключен" if AudioServer.is_bus_mute(channel) else "включён"), func(): AudioServer.set_bus_mute(channel, not AudioServer.is_bus_mute(channel)); menu("settings"))
-			hud.button("Дальность видимости • %d м" % int(camera.far), func(): camera.far = 750 if camera.far > 1000 else 2700; menu("settings"))
-			hud.paragraph("WASD — движение · Мышь — обзор · V — сменить вид · Alt + мышь — осмотреть героя пешком · Shift — бег · Ctrl — присесть · Space — прыжок или ручник · Shift за рулём — тормоз · X — дворники\nE / ЛКМ — действие · Q — положить предмет на землю · ПКМ — ослабить крепление · F — кабина · I — зажигание\nK — зачистить панель в гараже · L — фары · H — сигнал · Z / R — передачи · G — гайд по сборке · N — заработок · J — журнал · Tab — инвентарь · M — карта")
+			hud.paragraph("F3 — частота кадров · WASD — движение · Мышь — обзор · V — сменить вид · Alt + мышь — осмотреть героя пешком · Shift — бег · Ctrl — присесть · Space — прыжок или ручник · Shift за рулём — тормоз · X — дворники\nE / ЛКМ — действие · Q — положить предмет на землю · ПКМ — ослабить крепление · F — кабина · I — зажигание\nK — зачистить панель в гараже · L — фары · H — сигнал · Z / R — передачи · P — кубок · G — гайд по сборке · N — заработок · J — журнал · Tab — инвентарь · M — карта")
 			hud.button("Назад", func(): menu("pause" if session else "main"))
 		"depot","post","water":
 			if which=="depot" and relay.stage in [0,4]:
@@ -1174,6 +1216,7 @@ func menu(which: String) -> void:
 				hud.paragraph("Купленные запчасти появятся здесь.")
 		"journal":
 			hud.button("N • Кошелёк и подработки",func(): menu("wallet"))
+			hud.button("P • "+cup.TITLE,func(): menu("cup"))
 			hud.button("G • Пошаговая сборка двигателя",func(): menu("guide"))
 			hud.paragraph(relay.journal())
 			hud.paragraph(story.journal())
@@ -1216,7 +1259,7 @@ func menu(which: String) -> void:
 		"map":
 			var county:=preload("res://county_map.gd").new()
 			county.build(self)
-	if which not in ["main", "pause", "confirm", "settings"]:
+	if which not in ["main", "pause", "confirm", "settings", "video"]:
 		hud.button("Закрыть   Esc", hud.hide_menu)
 
 func store_page(which: String) -> void:
@@ -1324,6 +1367,7 @@ func restore_body() -> void:
 	menu("upgrade")
 
 func recover() -> void:
+	cup.cancel()
 	work.stop_fishing(self,"")
 	tracks.reset()
 	driving = false
@@ -1349,18 +1393,23 @@ func recover() -> void:
 		wear = 0.82
 	truck.motor.silence()
 	hud.hide_menu()
+	update_camera()
+	reset_physics_interpolation()
 	hud.toast("Пикап возвращён в гараж")
 	save_game()
 
 func begin() -> void:
+	video.reset_sprint()
 	session = true
 	hud.hide_menu()
 	update_camera()
 	world.update_daylight(clock,weather.air.x,weather.air.z)
 	weather.render_weather(self)
 	update_hud()
+	reset_physics_interpolation()
 
 func new_game() -> void:
+	cup.restore([])
 	waypoint=Vector3.INF
 	waypoint_name=""
 	cab.restore({})
@@ -1433,6 +1482,7 @@ func save_game() -> void:
 	if not session:
 		return
 	var data := {
+		"cup": cup.records,
 		"version": 10, "wallet":wallet.snapshot(), "work":work.snapshot(),
 		"taxi_shift":cab.snapshot(), "windscreen":truck.screen.snapshot(), "relay":relay.snapshot(), "assembly_hints":guide.hints, "first_start":guide.started, "ferry_story":{"chapter":story.chapter,"ending":story.ending}, "weather":weather.snapshot(), "third_person":follow.enabled, "basket": world.store.basket, "body_tilt": [truck.rotation.x,truck.rotation.z] if truck.suspension.last.distance_to(truck.position)<0.1 else [], "district": world.sites.state.snapshot(), "glass_condition": glass_condition, "traffic_trips":world.traffic.trip_snapshot(), "traffic": world.traffic.distances, "traffic_speeds": world.traffic.speeds, "rust": truck.rust, "stage": stage, "job_seconds": job_seconds, "beers": life.beers, "cigarettes": life.cigarettes, "bladder": life.bladder, "money": money, "fuel": fuel, "wear": wear, "heat": heat,
 		"job": job, "completed": completed, "owned": owned, "installed": installed,
@@ -1460,6 +1510,7 @@ func load_game() -> bool:
 		return false
 	world.store.basket.clear()
 	world.store.receipt=""
+	cup.restore(data.get("cup",[]))
 	world.sites.restore(data.get("district",{}))
 	life.clear_action()
 	life.beers = maxi(0,int(data.get("beers",0)))

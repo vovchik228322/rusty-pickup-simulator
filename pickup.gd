@@ -158,7 +158,7 @@ func ground_speed() -> float:
 	return Vector2(speed,dynamics.sideways).length()
 
 func instruments(rpm: float, fuel: float, heat: float, gear: int) -> void:
-	speed_hand.rotation.z = deg_to_rad(126 - 252 * clampf(ground_speed() * 3.6 / 120.0, 0, 1))
+	speed_hand.rotation.z = deg_to_rad(126 - 252 * clampf(ground_speed() * 3.6 / 180.0, 0, 1))
 	tach_hand.rotation.z = deg_to_rad(126 - 252 * clampf(rpm / 6000.0, 0, 1))
 	steering_wheel.rotation.z = -steering * 1.55
 	dash.text = "%02d л   %d °C   %s" % [int(fuel), int(heat), ("R" if speed < -0.3 else str(gear)) if rpm > 0 else "—"]

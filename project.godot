@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Rusty Pickup Simulator"
-config/version="0.19.0"
+config/version="0.20.0"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.4")
 run/max_fps=165
@@ -23,8 +23,13 @@ window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/vsync/vsync_mode=0
 
+[physics]
+
+common/physics_interpolation=true
+
 [rendering]
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 anti_aliasing/quality/screen_space_aa=1
+occlusion_culling/use_occlusion_culling=true

@@ -39,29 +39,103 @@ func crown(seed_value: int) -> Mesh:
 	canopy.set_material(foliage)
 	return canopy.commit()
 
-func plant(parent: Node3D, at: Vector3, tall: float, world, radius: float, crown_width := 1.0) -> void:
-	if crowns.is_empty():
-		foliage.albedo_texture = preload("res://assets/materials/spruce_snow.png")
-		foliage.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-		foliage.alpha_scissor_threshold = 0.31
-		foliage.cull_mode = BaseMaterial3D.CULL_DISABLED
-		foliage.vertex_color_use_as_albedo = true
-		foliage.roughness = 0.91
-		for i in 4:
-			crowns.append(crown(1187+i))
-	var index := absi(roundi(at.x*29+at.z*13))
-	var top := MeshInstance3D.new()
-	top.mesh = crowns[index%crowns.size()]
-	top.position = at
-	top.scale = Vector3(crown_width,1,crown_width)*tall
-	top.rotation.y = fmod(index*0.13,TAU)
-	parent.add_child(top)
-	var trunk: MeshInstance3D = world.cylinder(parent,at+Vector3.UP*(tall*0.47),radius,radius*0.19,tall*0.94,Color("#604c3a"),8)
-	var shape := CylinderShape3D.new()
-	shape.radius = radius
-	shape.height = tall*0.94
-	world.add_surface_collision(trunk,shape)
+# Draw repeated trees in regional batches. Individual trunks still have
+# identical solid shapes, so batching never changes a crash or a camera ray.
+const REGION:=96.0
+const DETAIL_RADIUS:=205.0
+var stands:Dictionary={}
+
+func plant(at: Vector3, tall: float, world, radius: float, crown_width := 1.0) -> void:
+	var index:=absi(roundi(at.x*29+at.z*13))
+	var key:=Vector2i(floori(at.x/REGION),floori(at.z/REGION))
+	if not stands.has(key): stands[key]=[]
+	var turn:=Basis(Vector3.UP,fmod(index*0.13,TAU))
+	var leaves:=Transform3D(turn.scaled(Vector3(crown_width,1,crown_width)*tall),at)
+	var trunk:=Transform3D(Basis.from_scale(Vector3(radius,tall*0.94,radius)),at+Vector3.UP*tall*0.47)
+	stands[key].append([index%4,leaves,trunk])
+	var body:=StaticBody3D.new()
+	body.position=trunk.origin
+	var shape:=CylinderShape3D.new()
+	shape.radius=radius
+	shape.height=tall*0.94
+	var collision:=CollisionShape3D.new()
+	collision.shape=shape
+	body.add_child(collision)
+	world.add_child(body)
 	world.obstacles.append(Rect2(at.x-radius,at.z-radius,2*radius,2*radius))
+
+func distant_crown() -> Mesh:
+	# At this distance each curved branch spans only a few pixels. Preserve
+	# all twelve layers, their needle texture, shading and a full 3D silhouette.
+	var mesh:=SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for level in 12:
+		var t:=level/11.0
+		var reach:=0.235*pow(1.0-t,0.64)+0.024
+		for i in 5:
+			var a:=TAU*i/5+level*2.39
+			var axis:=Vector3(cos(a),0,sin(a))
+			var lateral:=axis.cross(Vector3.UP)
+			for uv:Vector2 in [Vector2(0,0),Vector2(1,0),Vector2(1,1),Vector2(0,0),Vector2(1,1),Vector2(0,1)]:
+				var p:=axis*(uv.y*reach)+lateral*(uv.x-0.5)*reach*1.54
+				p.y=0.28+t*0.69-uv.y*0.38*reach
+				mesh.set_uv(Vector2(uv.x,1-uv.y))
+				mesh.set_normal((Vector3.UP+axis*0.68).normalized())
+				var shade:=0.72+0.23*uv.y+0.12*t
+				mesh.set_color(Color(shade,shade,shade))
+				mesh.add_vertex(p)
+	mesh.index()
+	mesh.set_material(foliage)
+	return mesh.commit()
+
+func grove(world,mesh:Mesh,poses:Array,box:AABB) -> MultiMeshInstance3D:
+	var batch:=MultiMesh.new()
+	batch.transform_format=MultiMesh.TRANSFORM_3D
+	batch.mesh=mesh
+	batch.instance_count=poses.size()
+	for i in poses.size(): batch.set_instance_transform(i,poses[i])
+	batch.custom_aabb=box
+	var node:=MultiMeshInstance3D.new()
+	node.multimesh=batch
+	world.add_child(node)
+	return node
+
+func finish_forest(world) -> void:
+	foliage.albedo_texture=preload("res://assets/materials/spruce_snow.png")
+	foliage.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	foliage.alpha_scissor_threshold=0.31
+	foliage.cull_mode=BaseMaterial3D.CULL_DISABLED
+	foliage.vertex_color_use_as_albedo=true
+	foliage.roughness=0.91
+	for i in 4: crowns.append(crown(1187+i))
+	var far:=distant_crown()
+	var bark:=CylinderMesh.new()
+	bark.bottom_radius=1.0
+	bark.top_radius=0.19
+	bark.height=1.0
+	bark.radial_segments=8
+	bark.material=world.material(Color("#604c3a"))
+	for key in stands:
+		var near:=[[],[],[],[]]
+		var distant:=[]
+		var trunks:=[]
+		var bounds:=AABB(stands[key][0][1].origin,Vector3.ZERO)
+		for tree in stands[key]:
+			near[tree[0]].append(tree[1])
+			distant.append(tree[1])
+			trunks.append(tree[2])
+			bounds=bounds.expand(tree[1].origin)
+		# Near and far share one AABB centre. A single cutover avoids gaps
+		# between species, even when seen simultaneously in three mirrors.
+		bounds=bounds.grow(3.5).expand(bounds.end+Vector3.UP*11)
+		grove(world,bark,trunks,bounds)
+		for i in near.size():
+			if near[i].is_empty(): continue
+			grove(world,crowns[i],near[i],bounds).visibility_range_end=DETAIL_RADIUS
+		var outer:=grove(world,far,distant,bounds)
+		outer.visibility_range_begin=DETAIL_RADIUS
+		outer.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	stands.clear()
 
 func horizon(world) -> void:
 	var range_mesh := SurfaceTool.new()

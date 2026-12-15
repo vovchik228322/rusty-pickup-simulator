@@ -70,6 +70,8 @@ func build(workshop) -> void:
 		parts.tube(shocks,top-Vector3.UP*0.19,top,0.054,BLUE)
 		parts.tube(shocks,top-Vector3.UP*0.31,top-Vector3.UP*0.19,0.024,ALLOY)
 
+	for node in kits.values(): preload("res://mesh_batches.gd").pack(node)
+
 func apply(installed: Array[bool]) -> void:
 	for id in kits:
 		kits[id].visible = installed[id]

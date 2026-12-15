@@ -52,8 +52,6 @@ static func roadside(world) -> void:
 	var sites:=PackedVector3Array()
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=1804
-	var grove:=Node3D.new()
-	world.add_child(grove)
 	for i in 144:
 		var angle:=TAU*i/144.0
 		var point:=Hills.circuit(angle)
@@ -63,7 +61,7 @@ static func roadside(world) -> void:
 			sites.append(Hills.circuit(angle,6.35*side))
 		var tree:=Hills.circuit(angle,rng.randf_range(14,32)*(-1 if i%2 else 1))
 		tree.y=Hills.height(tree)
-		world.scenery.plant(grove,tree,rng.randf_range(4.5,10.0),world,0.21)
+		world.scenery.plant(tree,rng.randf_range(4.5,10.0),world,0.21)
 	# Two draw calls for the delineators along the entire loop.
 	for band in [false,true]:
 		var box:=BoxMesh.new()

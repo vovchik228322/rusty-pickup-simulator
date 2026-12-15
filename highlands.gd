@@ -279,8 +279,6 @@ static func build(world) -> void:
 			world.box(world,p+Vector3.UP*0.42,Vector3(0.13,0.84,0.13),Color("#d6c6a9"))
 			world.box(world,p+Vector3.UP*0.67,Vector3(0.14,0.15,0.14),Color("#9a5c3c"))
 
-	var grove := Node3D.new()
-	world.add_child(grove)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 306
 	for i in 95:
@@ -289,4 +287,4 @@ static func build(world) -> void:
 			continue
 		at.y = height(at)
 		var tall := rng.randf_range(3.2,6.6)
-		world.scenery.plant(grove,at,tall,world,0.15,1.0+rng.randf_range(0,0.11))
+		world.scenery.plant(at,tall,world,0.15,1.0+rng.randf_range(0,0.11))

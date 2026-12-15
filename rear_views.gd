@@ -8,6 +8,8 @@ var eyes:Array[Camera3D]=[]
 var panes:Array[MeshInstance3D]=[]
 var timers:=PackedFloat32Array([0.0,0.0,0.0])
 var active:=[false,false,false]
+var last_frame:=-1
+var next_eye:=0
 
 func build(truck,world) -> void:
 	var stem:MeshInstance3D=world.box(self,Vector3(-0.11,1.905,-0.485),Vector3(0.023,0.12,0.04),Color("#353837"))
@@ -45,6 +47,7 @@ func add_mirror(parent:Node3D, at:Vector3, yaw:float, dimensions:Vector2,world) 
 	add_child(view)
 	views.append(view)
 	var eye:=Camera3D.new()
+	eye.physics_interpolation_mode=Node.PHYSICS_INTERPOLATION_MODE_OFF
 	view.add_child(eye)
 	eyes.append(eye)
 	eye.set_cull_mask_value(GLASS_LAYER,false)
@@ -60,12 +63,25 @@ func add_mirror(parent:Node3D, at:Vector3, yaw:float, dimensions:Vector2,world) 
 
 func update(driver:Camera3D,dt:float) -> void:
 	var nearby:=global_position.distance_squared_to(driver.global_position)<25.0
-	var screen:=driver.get_viewport().get_visible_rect().grow(80)
-	for i in views.size():
+	if not nearby and not active.has(true): return
+	# Camera3D.unproject_position can use the previous interpolated render pose.
+	# Project the glass and driver in the same simulation step after a fast turn.
+	var screen:=driver.get_viewport().get_visible_rect().size
+	var margin:=Vector2.ONE+Vector2(160,160)/screen
+	var clip:=driver.get_camera_projection()*Projection(driver.global_transform.affine_inverse())
+	# Several physics steps may run before one render. Spread the expensive
+	# secondary views across frames and rotate priority even below 30 FPS.
+	var frame:=Engine.get_process_frames()
+	var start:=next_eye
+	for offset in views.size():
+		var i:=(start+offset)%views.size()
 		var glass:=panes[i]
 		var at:=glass.global_position
-		var visible_now:=nearby and glass.global_basis.z.dot(driver.global_position-at)>0.0 and not driver.is_position_behind(at) and screen.has_point(driver.unproject_position(at))
-		if active[i]!=visible_now:
+		var p:=clip*Vector4(at.x,at.y,at.z,1.0)
+		var visible_now:=(nearby and glass.global_basis.z.dot(driver.global_position-at)>0.0
+			and p.w>0 and absf(p.x)<p.w*margin.x and absf(p.y)<p.w*margin.y)
+		var changed:bool=active[i]!=visible_now
+		if changed:
 			active[i]=visible_now
 			glass.material_override.set_shader_parameter("active",visible_now)
 			timers[i]=0.0
@@ -73,7 +89,9 @@ func update(driver:Camera3D,dt:float) -> void:
 			views[i].render_target_update_mode=SubViewport.UPDATE_DISABLED
 			continue
 		timers[i]-=dt
-		if timers[i]>0.0: continue
+		if timers[i]>0.0 or (frame==last_frame and not changed and dt<0.08): continue
+		last_frame=frame
+		next_eye=(i+1)%views.size()
 		# A fixed optical axis for each mirror remains stable during free look.
 		var eye:=eyes[i]
 		if i==0:

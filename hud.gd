@@ -58,7 +58,7 @@ func build() -> void:
 	guide_text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	guide_copy.add_child(guide_text)
 	guide_panel.hide()
-	var footer := label("E действие   Q положить   F транспорт   I зажигание   M карта   N доходы   Tab рюкзак   B выпить   C курить   U удерживать   Esc пауза", 15)
+	var footer := label("E действие   Q положить   F транспорт   I зажигание   M карта   P кубок   N доходы   Tab рюкзак   B выпить   C курить   U удерживать   Esc пауза", 15)
 	footer.position = Vector2(30, 677)
 	hud.add_child(footer)
 

@@ -25,7 +25,10 @@ func reset() -> void:
 static func coefficient(p:Vector3, wet:float, tyre:float) -> float:
 	if Hills.asphalt(p):
 		var shoulder:=smoothstep(3.92,5.0,Hills.lane_offset(p))
-		return lerpf(lerpf(0.98,0.70,wet),lerpf(0.66,0.50,wet)+tyre*0.10,shoulder)
+		# The wider A/T tread helps a high-torque launch on a clear road.
+		# The dry advantage disappears in slush and on the shoulder.
+		var dry:=0.98+0.12*clampf((tyre-0.14)/0.54,0.0,1.0)
+		return lerpf(lerpf(dry,0.70,wet),lerpf(0.66,0.50,wet)+tyre*0.10,shoulder)
 	if Hills.concrete_pad(p):
 		return lerpf(0.98,0.70,wet)
 	if Hills.dirt_lane(p):
